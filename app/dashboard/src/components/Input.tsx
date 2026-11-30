@@ -112,7 +112,7 @@ export const Input = React.forwardRef<HTMLInputElement, InputProps>(
               type="button"
               variant="ghost"
               size="icon"
-              className="h-10 w-10 shrink-0 rounded-none"
+              className="h-auto w-9 shrink-0 rounded-none"
               onClick={clear}
             >
               <XMarkIcon className="h-4 w-4" />

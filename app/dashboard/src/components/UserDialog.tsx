@@ -1,11 +1,25 @@
 import {
+  ArrowPathIcon,
   ChartPieIcon,
+  DevicePhoneMobileIcon,
   ExclamationTriangleIcon,
+  InformationCircleIcon,
+  KeyIcon,
   PencilIcon,
+  UserIcon,
   UserPlusIcon,
 } from "@heroicons/react/24/outline";
 import { zodResolver } from "@hookform/resolvers/zod";
+import classNames from "classnames";
+import { Badge } from "components/ui/badge";
 import { Button } from "components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "components/ui/dialog";
 import { Label } from "components/ui/label";
 import {
   Select,
@@ -15,18 +29,16 @@ import {
   SelectValue,
 } from "components/ui/select";
 import { Switch } from "components/ui/switch";
-import { Tooltip, TooltipContent, TooltipTrigger } from "components/ui/tooltip";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "components/ui/tabs";
 import {
-  Dialog,
-  DialogContent,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "components/ui/dialog";
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "components/ui/tooltip";
 import { resetStrategy } from "constants/UserSettings";
 import { FilterUsageType, useDashboard } from "contexts/DashboardContext";
 import dayjs from "dayjs";
-import classNames from "classnames";
+import { cn } from "lib/utils";
 import { useTheme } from "next-themes";
 import { FC, useEffect, useState } from "react";
 import ReactApexChart from "react-apexcharts";
@@ -36,11 +48,13 @@ import { useTranslation } from "react-i18next";
 import {
   ProxyKeys,
   ProxyType,
+  Status as UserStatusType,
   User,
   UserCreate,
   UserInbounds,
 } from "types/User";
 import { relativeExpiryDate } from "utils/dateFormatter";
+import { formatBytes } from "utils/formatByte";
 import { generateSuccessMessage } from "utils/toastHandler";
 import { z } from "zod";
 import { DeleteIcon } from "./DeleteUserModal";
@@ -49,6 +63,7 @@ import { HwidDevices } from "./HwidDevices";
 import { Icon } from "./Icon";
 import { Input } from "./Input";
 import { RadioGroup } from "./RadioGroup";
+import { StatusBadge } from "./StatusBadge";
 import { Textarea } from "./Textarea";
 import { UsageFilter, createUsageConfig } from "./UsageFilter";
 
@@ -70,6 +85,7 @@ const formatUser = (user: User): FormType => {
     selected_proxies: Object.keys(user.proxies) as ProxyKeys,
   };
 };
+
 const getDefaultValues = (): FormType => {
   const defaultInbounds = Object.fromEntries(useDashboard.getState().inbounds);
   const inbounds: UserInbounds = {};
@@ -204,7 +220,7 @@ const ErrorAlert = ({
 }) => (
   <div
     className={classNames(
-      "flex items-center gap-2 rounded-md border border-destructive/50 bg-destructive/10 p-3 text-sm text-destructive",
+      "flex items-center gap-2 rounded-xl border border-destructive/40 bg-destructive/10 px-3.5 py-2.5 text-xs text-destructive",
       className
     )}
   >
@@ -223,19 +239,18 @@ export const UserDialog: FC<UserDialogProps> = () => {
     onEditingUser,
     createUser,
     onDeletingUser,
+    inbounds,
   } = useDashboard();
   const isEditing = !!editingUser;
   const isOpen = isCreatingNewUser || isEditing;
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>("");
+  const [activeTab, setActiveTab] = useState<"general" | "devices" | "usage">(
+    "general"
+  );
   const { t, i18n } = useTranslation();
   const { theme } = useTheme();
   const colorMode = theme === "dark" ? "dark" : "light";
-
-  const [usageVisible, setUsageVisible] = useState(false);
-  const handleUsageToggle = () => {
-    setUsageVisible((current) => !current);
-  };
 
   const form = useForm<FormType>({
     defaultValues: getDefaultValues(),
@@ -253,9 +268,9 @@ export const UserDialog: FC<UserDialogProps> = () => {
     []
   );
 
-  const [dataLimit, userStatus] = useWatch({
+  const [dataLimit, userStatus, selectedProxies] = useWatch({
     control: form.control,
-    name: ["data_limit", "status"],
+    name: ["data_limit", "status", "selected_proxies"],
   });
 
   const usageTitle = t("userDialog.total");
@@ -286,6 +301,7 @@ export const UserDialog: FC<UserDialogProps> = () => {
 
   useEffect(() => {
     if (editingUser) {
+      setActiveTab("general");
       form.reset(formatUser(editingUser));
 
       fetchUsageWithFilter({
@@ -328,6 +344,7 @@ export const UserDialog: FC<UserDialogProps> = () => {
         onClose();
       })
       .catch((err) => {
+        setActiveTab("general");
         if (err?.response?.status === 409 || err?.response?.status === 400)
           setError(err?.response?._data?.detail);
         if (err?.response?.status === 422) {
@@ -348,12 +365,16 @@ export const UserDialog: FC<UserDialogProps> = () => {
       });
   };
 
+  const onInvalid = () => {
+    setActiveTab("general");
+  };
+
   const onClose = () => {
     form.reset(getDefaultValues());
     onCreateUser(false);
     onEditingUser(null);
     setError(null);
-    setUsageVisible(false);
+    setActiveTab("general");
     setUsageFilter("1m");
   };
 
@@ -367,6 +388,10 @@ export const UserDialog: FC<UserDialogProps> = () => {
 
   const disabled = loading;
   const isOnHold = userStatus === "on_hold";
+  const hasDataLimit = !!(dataLimit && Number(dataLimit) > 0);
+  const availableProtocolsCount = Array.from(inbounds.values()).filter(
+    (list) => list.length > 0
+  ).length;
 
   const [randomUsernameLoading, setrandomUsernameLoading] = useState(false);
 
@@ -384,6 +409,368 @@ export const UserDialog: FC<UserDialogProps> = () => {
     return result;
   };
 
+  const generalFormContent = (
+    <div className="grid grid-cols-1 gap-4 pb-1 md:grid-cols-2">
+      {/* Left column: account, limits, note */}
+      <div className="flex flex-col gap-3.5">
+        {/* Account & Status card */}
+        <div className="space-y-3.5 rounded-xl border border-border/80 bg-card/50 p-4">
+          <div>
+            <div className="mb-1.5 flex items-center justify-between gap-2">
+              <Label className="text-xs font-medium text-muted-foreground">
+                {t("username")}
+              </Label>
+              {!isEditing && (
+                <button
+                  type="button"
+                  className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                  onClick={() => {
+                    const randomUsername = createRandomUsername();
+                    form.setValue("username", randomUsername);
+                    setTimeout(() => {
+                      setrandomUsernameLoading(false);
+                    }, 350);
+                  }}
+                >
+                  <ReloadIcon
+                    className={classNames("h-3.5 w-3.5", {
+                      "animate-spin": randomUsernameLoading,
+                    })}
+                  />
+                </button>
+              )}
+            </div>
+            <Input
+              type="text"
+              className={cn("h-9", isEditing && "font-mono text-xs")}
+              error={form.formState.errors.username?.message}
+              disabled={disabled || isEditing}
+              {...form.register("username")}
+            />
+          </div>
+
+          {isEditing ? (
+            <div className="flex items-center justify-between gap-3 rounded-lg border border-border/70 bg-muted/25 px-3 py-2">
+              <StatusBadge
+                compact
+                status={(userStatus || "active") as UserStatusType}
+              />
+              <Controller
+                name="status"
+                control={form.control}
+                render={({ field }) => (
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <span className="inline-flex">
+                        <Switch
+                          checked={field.value === "active"}
+                          onCheckedChange={(checked) => {
+                            field.onChange(checked ? "active" : "disabled");
+                          }}
+                        />
+                      </span>
+                    </TooltipTrigger>
+                    <TooltipContent>
+                      {t(`status.${field.value}`)}
+                    </TooltipContent>
+                  </Tooltip>
+                )}
+              />
+            </div>
+          ) : (
+            <div className="flex items-center justify-between gap-3 rounded-lg border border-border/70 bg-muted/25 px-3 py-2">
+              <span className="text-xs font-medium">
+                {t("userDialog.onHold")}
+              </span>
+              <Controller
+                name="status"
+                control={form.control}
+                render={({ field }) => (
+                  <Switch
+                    checked={field.value === "on_hold"}
+                    onCheckedChange={(checked) => {
+                      field.onChange(checked ? "on_hold" : "active");
+                    }}
+                  />
+                )}
+              />
+            </div>
+          )}
+        </div>
+
+        {/* Limits & Expiry card */}
+        <div className="space-y-3.5 rounded-xl border border-border/80 bg-card/50 p-4">
+          <div
+            className={cn(
+              "grid grid-cols-1 gap-3",
+              hasDataLimit && "sm:grid-cols-2"
+            )}
+          >
+            <div>
+              <Label className="mb-1.5 block text-xs font-medium text-muted-foreground">
+                {t("userDialog.dataLimit")}
+              </Label>
+              <Controller
+                control={form.control}
+                name="data_limit"
+                render={({ field }) => (
+                  <Input
+                    className="h-9"
+                    endAdornment="GB"
+                    type="number"
+                    onChange={field.onChange}
+                    disabled={disabled}
+                    error={form.formState.errors.data_limit?.message}
+                    value={field.value ? String(field.value) : ""}
+                  />
+                )}
+              />
+            </div>
+
+            {hasDataLimit && (
+              <div>
+                <Label className="mb-1.5 block text-xs font-medium text-muted-foreground">
+                  {t("userDialog.periodicUsageReset")}
+                </Label>
+                <Controller
+                  control={form.control}
+                  name="data_limit_reset_strategy"
+                  render={({ field }) => (
+                    <Select
+                      value={field.value}
+                      onValueChange={field.onChange}
+                      disabled={disabled}
+                    >
+                      <SelectTrigger className="h-9 text-xs">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {resetStrategy.map((s) => (
+                          <SelectItem key={s.value} value={s.value}>
+                            {t("userDialog.resetStrategy" + s.title)}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  )}
+                />
+              </div>
+            )}
+          </div>
+
+          <div>
+            <Label className="mb-1.5 block text-xs font-medium text-muted-foreground">
+              {isOnHold
+                ? t("userDialog.onHoldExpireDuration")
+                : t("userDialog.expiryDate")}
+            </Label>
+
+            {isOnHold ? (
+              <Controller
+                control={form.control}
+                name="on_hold_expire_duration"
+                render={({ field }) => (
+                  <Input
+                    className="h-9"
+                    endAdornment={t("userDialog.days")}
+                    type="number"
+                    onChange={(event) => {
+                      form.setValue("expire", null);
+                      field.onChange(event);
+                    }}
+                    disabled={disabled}
+                    error={
+                      form.formState.errors.on_hold_expire_duration?.message
+                    }
+                    value={field.value ? String(field.value) : ""}
+                  />
+                )}
+              />
+            ) : (
+              <Controller
+                name="expire"
+                control={form.control}
+                render={({ field }) => {
+                  function createDateAsUTC(num: number) {
+                    return dayjs(dayjs(num * 1000).utc()).toDate();
+                  }
+                  const { status, time } = relativeExpiryDate(field.value);
+                  return (
+                    <>
+                      <ReactDatePicker
+                        locale={i18n.language.toLocaleLowerCase()}
+                        dateFormat={t("dateFormat")}
+                        minDate={new Date()}
+                        selected={
+                          field.value
+                            ? createDateAsUTC(field.value)
+                            : undefined
+                        }
+                        onChange={(date: Date) => {
+                          form.setValue("on_hold_expire_duration", null);
+                          field.onChange({
+                            target: {
+                              value: date
+                                ? dayjs(
+                                    dayjs(date)
+                                      .set("hour", 23)
+                                      .set("minute", 59)
+                                      .set("second", 59)
+                                  )
+                                    .utc()
+                                    .valueOf() / 1000
+                                : 0,
+                              name: "expire",
+                            },
+                          });
+                        }}
+                        customInput={
+                          <Input
+                            className="h-9"
+                            type="text"
+                            clearable
+                            disabled={disabled}
+                            error={form.formState.errors.expire?.message}
+                          />
+                        }
+                      />
+                      {field.value ? (
+                        <p className="mt-1.5 text-xs text-muted-foreground">
+                          {t(status, { time: time })}
+                        </p>
+                      ) : null}
+                    </>
+                  );
+                }}
+              />
+            )}
+          </div>
+
+          <div>
+            <div className="mb-1.5 flex items-center gap-1.5">
+              <Label
+                htmlFor="hwid-device-limit"
+                className="text-xs font-medium text-muted-foreground"
+              >
+                {t("userDialog.hwidDeviceLimit")}
+              </Label>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <button
+                    type="button"
+                    tabIndex={-1}
+                    className="inline-flex text-muted-foreground/70 transition-colors hover:text-foreground"
+                  >
+                    <InformationCircleIcon className="h-3.5 w-3.5" />
+                  </button>
+                </TooltipTrigger>
+                <TooltipContent className="max-w-xs text-xs leading-relaxed">
+                  {t("userDialog.hwidDeviceLimitHelp")}
+                </TooltipContent>
+              </Tooltip>
+            </div>
+            <Controller
+              control={form.control}
+              name="hwid_device_limit"
+              render={({ field }) => (
+                <Input
+                  id="hwid-device-limit"
+                  className="h-9"
+                  type="number"
+                  placeholder={t("userDialog.hwidDeviceLimitPlaceholder")}
+                  disabled={disabled}
+                  value={
+                    field.value === null || field.value === undefined
+                      ? ""
+                      : String(field.value)
+                  }
+                  onChange={(e) => {
+                    const v = e.target.value;
+                    field.onChange(v === "" ? null : v);
+                  }}
+                  error={
+                    form.formState.errors.hwid_device_limit
+                      ? t("userDialog.hwidInvalidLimit")
+                      : undefined
+                  }
+                />
+              )}
+            />
+          </div>
+        </div>
+
+        {/* Note card */}
+        <div className="rounded-xl border border-border/80 bg-card/50 p-4">
+          <Label className="mb-1.5 block text-xs font-medium text-muted-foreground">
+            {t("userDialog.note")}
+          </Label>
+          <Textarea
+            rows={2}
+            className="min-h-[64px] resize-y text-xs"
+            error={form.formState.errors?.note?.message}
+            {...form.register("note")}
+          />
+        </div>
+      </div>
+
+      {/* Right column: protocols */}
+      <div className="flex flex-col rounded-xl border border-border/80 bg-card/50 p-4">
+        <div className="mb-3 flex shrink-0 items-center justify-between gap-2">
+          <Label className="text-xs font-medium text-muted-foreground">
+            {t("userDialog.protocols")}
+          </Label>
+          <Badge
+            variant="secondary"
+            className="font-mono text-[11px] tabular-nums"
+          >
+            {(selectedProxies || []).length} / {availableProtocolsCount || 5}
+          </Badge>
+        </div>
+        <div className="md:relative md:min-h-[360px] md:flex-1">
+          <div className="p-0.5 md:absolute md:inset-0 md:overflow-y-auto md:pr-1.5">
+            <Controller
+              control={form.control}
+              name="selected_proxies"
+              render={({ field }) => (
+                <RadioGroup
+                  list={[
+                    {
+                      title: "vmess",
+                      description: t("userDialog.vmessDesc"),
+                    },
+                    {
+                      title: "vless",
+                      description: t("userDialog.vlessDesc"),
+                    },
+                    {
+                      title: "trojan",
+                      description: t("userDialog.trojanDesc"),
+                    },
+                    {
+                      title: "shadowsocks",
+                      description: t("userDialog.shadowsocksDesc"),
+                    },
+                    {
+                      title: "hysteria",
+                      description: t("userDialog.hysteriaDesc"),
+                    },
+                  ]}
+                  disabled={disabled}
+                  {...field}
+                />
+              )}
+            />
+            {form.formState.errors.selected_proxies?.message && (
+              <p className="mt-2 text-xs text-destructive">
+                {t(form.formState.errors.selected_proxies?.message as string)}
+              </p>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+
   return (
     <Dialog
       open={isOpen}
@@ -393,415 +780,124 @@ export const UserDialog: FC<UserDialogProps> = () => {
     >
       <DialogContent className="max-w-4xl">
         <FormProvider {...form}>
-          <form onSubmit={form.handleSubmit(submit)}>
+          <form onSubmit={form.handleSubmit(submit, onInvalid)}>
             <DialogHeader>
-              <DialogTitle className="flex flex-row items-center gap-2">
-                <Icon color="primary">
-                  {isEditing ? (
-                    <PencilIcon className="h-5 w-5 text-white" />
-                  ) : (
-                    <UserPlusIcon className="h-5 w-5 text-white" />
-                  )}
-                </Icon>
-                <span>
-                  {isEditing
-                    ? t("userDialog.editUserTitle")
-                    : t("createNewUser")}
-                </span>
-              </DialogTitle>
-            </DialogHeader>
-            <div className="mt-4">
-              <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-                <div>
-                  <div className="flex flex-col justify-between gap-4">
-                    <div className="flex w-full flex-col">
-                      <div className="flex w-full flex-row gap-2">
-                        <div className="mb-2.5 w-full">
-                          <Label className="mb-2 flex items-center gap-2">
-                            {t("username")}
-                            {!isEditing && (
-                              <ReloadIcon
-                                className={classNames("cursor-pointer", {
-                                  "animate-spin": randomUsernameLoading,
-                                })}
-                                onClick={() => {
-                                  const randomUsername = createRandomUsername();
-                                  form.setValue("username", randomUsername);
-                                  setTimeout(() => {
-                                    setrandomUsernameLoading(false);
-                                  }, 350);
-                                }}
-                              />
-                            )}
-                          </Label>
-                          <div className="flex flex-row items-center gap-2">
-                            <Input
-                              type="text"
-                              error={form.formState.errors.username?.message}
-                              disabled={disabled || isEditing}
-                              {...form.register("username")}
-                            />
-                            {isEditing && (
-                              <div className="flex items-center px-1">
-                                <Controller
-                                  name="status"
-                                  control={form.control}
-                                  render={({ field }) => {
-                                    return (
-                                      <Tooltip>
-                                        <TooltipTrigger asChild>
-                                          <span className="inline-flex capitalize">
-                                            <Switch
-                                              checked={field.value === "active"}
-                                              onCheckedChange={(checked) => {
-                                                field.onChange(
-                                                  checked
-                                                    ? "active"
-                                                    : "disabled"
-                                                );
-                                              }}
-                                            />
-                                          </span>
-                                        </TooltipTrigger>
-                                        <TooltipContent>
-                                          {"status: " +
-                                            t(`status.${field.value}`)}
-                                        </TooltipContent>
-                                      </Tooltip>
-                                    );
-                                  }}
-                                />
-                              </div>
-                            )}
-                          </div>
-                        </div>
-                        {!isEditing && (
-                          <div className="flex-1">
-                            <Label className="mb-2 block whitespace-nowrap">
-                              {t("userDialog.onHold")}
-                            </Label>
-                            <Controller
-                              name="status"
-                              control={form.control}
-                              render={({ field }) => {
-                                const status = field.value;
-                                return (
-                                  <Switch
-                                    checked={status === "on_hold"}
-                                    onCheckedChange={(checked) => {
-                                      field.onChange(
-                                        checked ? "on_hold" : "active"
-                                      );
-                                    }}
-                                  />
-                                );
-                              }}
-                            />
-                          </div>
-                        )}
-                      </div>
-                      <div className="mb-2.5">
-                        <Label className="mb-2 block">
-                          {t("userDialog.dataLimit")}
-                        </Label>
-                        <Controller
-                          control={form.control}
-                          name="data_limit"
-                          render={({ field }) => {
-                            return (
-                              <Input
-                                endAdornment="GB"
-                                type="number"
-                                onChange={field.onChange}
-                                disabled={disabled}
-                                error={
-                                  form.formState.errors.data_limit?.message
-                                }
-                                value={field.value ? String(field.value) : ""}
-                              />
-                            );
-                          }}
-                        />
-                      </div>
-                      {!!(dataLimit && Number(dataLimit) > 0) && (
-                        <div className="mb-2.5 h-[66px] w-full">
-                          <Label className="mb-2 block">
-                            {t("userDialog.periodicUsageReset")}
-                          </Label>
-                          <Controller
-                            control={form.control}
-                            name="data_limit_reset_strategy"
-                            render={({ field }) => {
-                              return (
-                                <Select
-                                  value={field.value}
-                                  onValueChange={field.onChange}
-                                  disabled={disabled}
-                                >
-                                  <SelectTrigger
-                                    className={
-                                      disabled ? "bg-muted" : "bg-transparent"
-                                    }
-                                  >
-                                    <SelectValue />
-                                  </SelectTrigger>
-                                  <SelectContent>
-                                    {resetStrategy.map((s) => {
-                                      return (
-                                        <SelectItem
-                                          key={s.value}
-                                          value={s.value}
-                                        >
-                                          {t(
-                                            "userDialog.resetStrategy" + s.title
-                                          )}
-                                        </SelectItem>
-                                      );
-                                    })}
-                                  </SelectContent>
-                                </Select>
-                              );
-                            }}
-                          />
-                        </div>
-                      )}
-
-                      <div className="mb-2.5">
-                        <Label className="mb-2 block">
-                          {isOnHold
-                            ? t("userDialog.onHoldExpireDuration")
-                            : t("userDialog.expiryDate")}
-                        </Label>
-
-                        {isOnHold && (
-                          <Controller
-                            control={form.control}
-                            name="on_hold_expire_duration"
-                            render={({ field }) => {
-                              return (
-                                <Input
-                                  endAdornment="Days"
-                                  type="number"
-                                  onChange={(event) => {
-                                    form.setValue("expire", null);
-                                    field.onChange(event);
-                                  }}
-                                  disabled={disabled}
-                                  error={
-                                    form.formState.errors
-                                      .on_hold_expire_duration?.message
-                                  }
-                                  value={field.value ? String(field.value) : ""}
-                                />
-                              );
-                            }}
-                          />
-                        )}
-                        {!isOnHold && (
-                          <Controller
-                            name="expire"
-                            control={form.control}
-                            render={({ field }) => {
-                              function createDateAsUTC(num: number) {
-                                return dayjs(
-                                  dayjs(num * 1000).utc()
-                                  // .format("MMMM D, YYYY") // exception with: dayjs.locale(lng);
-                                ).toDate();
-                              }
-                              const { status, time } = relativeExpiryDate(
-                                field.value
-                              );
-                              return (
-                                <>
-                                  <ReactDatePicker
-                                    locale={i18n.language.toLocaleLowerCase()}
-                                    dateFormat={t("dateFormat")}
-                                    minDate={new Date()}
-                                    selected={
-                                      field.value
-                                        ? createDateAsUTC(field.value)
-                                        : undefined
-                                    }
-                                    onChange={(date: Date) => {
-                                      form.setValue(
-                                        "on_hold_expire_duration",
-                                        null
-                                      );
-                                      field.onChange({
-                                        target: {
-                                          value: date
-                                            ? dayjs(
-                                                dayjs(date)
-                                                  .set("hour", 23)
-                                                  .set("minute", 59)
-                                                  .set("second", 59)
-                                              )
-                                                .utc()
-                                                .valueOf() / 1000
-                                            : 0,
-                                          name: "expire",
-                                        },
-                                      });
-                                    }}
-                                    customInput={
-                                      <Input
-                                        type="text"
-                                        clearable
-                                        disabled={disabled}
-                                        error={
-                                          form.formState.errors.expire?.message
-                                        }
-                                      />
-                                    }
-                                  />
-                                  {field.value ? (
-                                    <p className="mt-1 text-sm text-muted-foreground">
-                                      {t(status, { time: time })}
-                                    </p>
-                                  ) : (
-                                    ""
-                                  )}
-                                </>
-                              );
-                            }}
-                          />
-                        )}
-                      </div>
-
-                      <div className="mb-2.5">
-                        <Label className="mb-2 block">
-                          {t("userDialog.note")}
-                        </Label>
-                        <Textarea
-                          error={form.formState.errors?.note?.message}
-                          {...form.register("note")}
-                        />
-                      </div>
-
-                      <div className="mb-2.5">
-                        <Label htmlFor="hwid-device-limit" className="mb-2 block">
-                          {t("userDialog.hwidDeviceLimit")}
-                        </Label>
-                        <Controller
-                          control={form.control}
-                          name="hwid_device_limit"
-                          render={({ field }) => (
-                            <Input
-                              id="hwid-device-limit"
-                              type="number"
-                              placeholder={t(
-                                "userDialog.hwidDeviceLimitPlaceholder"
-                              )}
-                              disabled={disabled}
-                              value={
-                                field.value === null ||
-                                field.value === undefined
-                                  ? ""
-                                  : String(field.value)
-                              }
-                              onChange={(e) => {
-                                const v = e.target.value;
-                                field.onChange(v === "" ? null : v);
-                              }}
-                              error={
-                                form.formState.errors.hwid_device_limit
-                                  ? t("userDialog.hwidInvalidLimit")
-                                  : undefined
-                              }
-                            />
-                          )}
-                        />
-                        <p className="mt-1 text-sm text-muted-foreground">
-                          {t("userDialog.hwidDeviceLimitHelp")}
-                        </p>
-                      </div>
-                    </div>
-                    {error && (
-                      <ErrorAlert error={error} className="hidden md:flex" />
+              <DialogTitle className="flex flex-wrap items-center justify-between gap-2 pr-7">
+                <div className="flex items-center gap-2.5">
+                  <Icon color="primary">
+                    {isEditing ? (
+                      <PencilIcon className="h-5 w-5 text-white" />
+                    ) : (
+                      <UserPlusIcon className="h-5 w-5 text-white" />
+                    )}
+                  </Icon>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-lg font-semibold">
+                      {isEditing
+                        ? editingUser.username
+                        : t("createNewUser")}
+                    </span>
+                    {isEditing && (
+                      <StatusBadge
+                        compact
+                        status={(userStatus || editingUser.status) as UserStatusType}
+                      />
                     )}
                   </div>
                 </div>
-                <div>
-                  <Label className="mb-2 block">
-                    {t("userDialog.protocols")}
-                  </Label>
-                  <Controller
-                    control={form.control}
-                    name="selected_proxies"
-                    render={({ field }) => {
-                      return (
-                        <RadioGroup
-                          list={[
-                            {
-                              title: "vmess",
-                              description: t("userDialog.vmessDesc"),
-                            },
-                            {
-                              title: "vless",
-                              description: t("userDialog.vlessDesc"),
-                            },
-                            {
-                              title: "trojan",
-                              description: t("userDialog.trojanDesc"),
-                            },
-                            {
-                              title: "shadowsocks",
-                              description: t("userDialog.shadowsocksDesc"),
-                            },
-                            {
-                              title: "hysteria",
-                              description: t("userDialog.hysteriaDesc"),
-                            },
-                          ]}
-                          disabled={disabled}
-                          {...field}
-                        />
-                      );
-                    }}
-                  />
-                  {form.formState.errors.selected_proxies?.message && (
-                    <p className="mt-1 text-sm text-destructive">
-                      {t(
-                        form.formState.errors.selected_proxies
-                          ?.message as string
-                      )}
-                    </p>
-                  )}
-                </div>
-                {isEditing && usageVisible && (
-                  <div className="pt-6 md:col-span-2">
-                    <div className="flex flex-col items-center gap-4">
-                      <UsageFilter
-                        defaultValue={usageFilter}
-                        onChange={(filter, query) => {
-                          setUsageFilter(filter);
-                          fetchUsageWithFilter(query);
-                        }}
-                      />
-                      <div className="w-full justify-self-center md:w-[70%]">
-                        <ReactApexChart
-                          options={usage.options}
-                          series={usage.series}
-                          type="donut"
-                        />
-                      </div>
-                    </div>
-                  </div>
+                {isEditing && (
+                  <span className="rounded-lg border border-border/70 bg-muted/40 px-2.5 py-1 font-mono text-xs font-medium text-muted-foreground tabular-nums">
+                    {formatBytes(editingUser.used_traffic || 0)}
+                    {" / "}
+                    {editingUser.data_limit
+                      ? formatBytes(editingUser.data_limit)
+                      : "∞"}
+                  </span>
                 )}
-              </div>
-              {isEditing && editingUser?.username && (
-                <HwidDevices
-                  key={editingUser.username}
-                  username={editingUser.username}
-                  disabled={disabled}
-                  limit={form.watch("hwid_device_limit")}
-                />
+              </DialogTitle>
+            </DialogHeader>
+
+            <div className="mt-4">
+              {isEditing ? (
+                <Tabs
+                  value={activeTab}
+                  onValueChange={(value) =>
+                    setActiveTab(value as "general" | "devices" | "usage")
+                  }
+                  className="w-full"
+                >
+                  <TabsList className="mb-3 grid w-full grid-cols-3">
+                    <TabsTrigger value="general" className="gap-1.5">
+                      <UserIcon className="h-4 w-4" />
+                      <span>{t("userDialog.general")}</span>
+                    </TabsTrigger>
+                    <TabsTrigger value="devices" className="gap-1.5">
+                      <DevicePhoneMobileIcon className="h-4 w-4" />
+                      <span>{t("userDialog.hwidDevices")}</span>
+                      {typeof editingUser.hwid_device_count === "number" && (
+                        <span className="rounded-full bg-muted-foreground/15 px-1.5 py-0.5 font-mono text-[10px] tabular-nums">
+                          {editingUser.hwid_device_count}
+                        </span>
+                      )}
+                    </TabsTrigger>
+                    <TabsTrigger value="usage" className="gap-1.5">
+                      <ChartPieIcon className="h-4 w-4" />
+                      <span>{t("userDialog.usage")}</span>
+                    </TabsTrigger>
+                  </TabsList>
+
+                  <div className="max-h-[60vh] overflow-y-auto pr-1">
+                    <TabsContent
+                      value="general"
+                      forceMount
+                      className="mt-0 data-[state=inactive]:hidden"
+                    >
+                      {generalFormContent}
+                    </TabsContent>
+
+                    <TabsContent value="devices" className="mt-0">
+                      {editingUser?.username && (
+                        <HwidDevices
+                          key={editingUser.username}
+                          username={editingUser.username}
+                          disabled={disabled}
+                          limit={form.watch("hwid_device_limit")}
+                        />
+                      )}
+                    </TabsContent>
+
+                    <TabsContent value="usage" className="mt-0">
+                      <div className="flex flex-col items-center gap-5 rounded-xl border border-border/80 bg-card/50 p-5">
+                        <UsageFilter
+                          defaultValue={usageFilter}
+                          onChange={(filter, query) => {
+                            setUsageFilter(filter);
+                            fetchUsageWithFilter(query);
+                          }}
+                        />
+                        <div className="w-full max-w-md">
+                          <ReactApexChart
+                            options={usage.options}
+                            series={usage.series}
+                            type="donut"
+                          />
+                        </div>
+                      </div>
+                    </TabsContent>
+                  </div>
+                </Tabs>
+              ) : (
+                <div className="max-h-[65vh] overflow-y-auto pr-1">
+                  {generalFormContent}
+                </div>
               )}
-              {error && <ErrorAlert error={error} className="mt-3 md:hidden" />}
+
+              {error && <ErrorAlert error={error} className="mt-3" />}
             </div>
-            <DialogFooter className="mt-3 sm:justify-between">
-              <div className="flex w-full flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                <div className="flex w-full flex-row flex-wrap items-center justify-start gap-2 sm:w-auto">
+
+            <DialogFooter className="mt-4 border-t border-border/60 pt-4 sm:justify-between">
+              <div className="flex w-full flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+                <div className="flex flex-wrap items-center gap-2">
                   {isEditing && (
                     <>
                       <Tooltip>
@@ -810,58 +906,63 @@ export const UserDialog: FC<UserDialogProps> = () => {
                             type="button"
                             variant="outline"
                             size="icon"
-                            aria-label="Delete"
+                            className="h-8 w-8 text-muted-foreground hover:border-destructive/50 hover:bg-destructive/10 hover:text-destructive"
+                            aria-label={t("delete")}
                             onClick={() => {
                               onDeletingUser(editingUser);
                               onClose();
                             }}
                           >
-                            <DeleteIcon />
+                            <DeleteIcon className="h-4 w-4" />
                           </Button>
                         </TooltipTrigger>
                         <TooltipContent>{t("delete")}</TooltipContent>
                       </Tooltip>
-                      <Tooltip>
-                        <TooltipTrigger asChild>
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="icon"
-                            aria-label="usage"
-                            onClick={handleUsageToggle}
-                          >
-                            <ChartPieIcon className="h-4 w-4" />
-                          </Button>
-                        </TooltipTrigger>
-                        <TooltipContent>{t("userDialog.usage")}</TooltipContent>
-                      </Tooltip>
+
                       <Button
                         type="button"
                         size="sm"
+                        variant="outline"
+                        className="h-8 gap-1.5 text-xs"
                         onClick={handleResetUsage}
                       >
+                        <ArrowPathIcon className="h-3.5 w-3.5" />
                         {t("userDialog.resetUsage")}
                       </Button>
+
                       <Button
                         type="button"
                         size="sm"
+                        variant="outline"
+                        className="h-8 gap-1.5 text-xs"
                         onClick={handleRevokeSubscription}
                       >
+                        <KeyIcon className="h-3.5 w-3.5" />
                         {t("userDialog.revokeSubscription")}
                       </Button>
                     </>
                   )}
                 </div>
-                <div className="flex w-full justify-end md:max-w-[50%]">
+
+                <div className="flex items-center justify-end gap-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={onClose}
+                    disabled={disabled}
+                  >
+                    {t("cancel")}
+                  </Button>
                   <Button
                     type="submit"
                     size="sm"
-                    className="px-8"
+                    className="px-6"
                     disabled={disabled}
                   >
                     {loading && (
                       <svg
-                        className="h-3 w-3 animate-spin"
+                        className="h-3.5 w-3.5 animate-spin"
                         viewBox="0 0 24 24"
                         fill="none"
                       >

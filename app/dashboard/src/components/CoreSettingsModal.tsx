@@ -3,7 +3,10 @@ import {
   ArrowsPointingInIcon,
   ArrowsPointingOutIcon,
   Bars3BottomLeftIcon,
+  CodeBracketIcon,
   Cog6ToothIcon,
+  CommandLineIcon,
+  TrashIcon,
 } from "@heroicons/react/24/outline";
 import { joinPaths } from "@remix-run/router";
 import classNames from "classnames";
@@ -16,7 +19,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from "components/ui/dialog";
-import { Label } from "components/ui/label";
 import {
   Select,
   SelectContent,
@@ -24,6 +26,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "components/ui/select";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "components/ui/tabs";
 import {
   Tooltip,
   TooltipContent,
@@ -144,16 +147,23 @@ const CoreSettingModalContent: FC = () => {
   const { data: nodes } = useNodesQuery();
   const disabled = false;
   const [selectedNode, setNode] = useState<string>("");
+  const [activeTab, setActiveTab] = useState<"config" | "logs">("config");
 
-  const handleLog = (id: string, title: string) => {
+  const handleLog = (id: string) => {
     if (id === selectedNode) return;
-    else if (id === "host") {
+    logsTmp = [];
+    if (id === "host") {
       setNode("");
       setLogs([]);
     } else {
       setNode(id);
       setLogs([]);
     }
+  };
+
+  const clearLogs = () => {
+    logsTmp = [];
+    setLogs([]);
   };
 
   const { isEditingCore } = useDashboard();
@@ -180,21 +190,20 @@ const CoreSettingModalContent: FC = () => {
   useEffect(() => {
     if (isEditingCore) fetchCoreSettings();
   }, [isEditingCore]);
-  "".startsWith;
+
   const scrollShouldStayOnEnd = useRef(true);
   const updateLogs = useCallback(
-    debounce((logs: string[]) => {
+    debounce((nextLogs: string[]) => {
       const isScrollOnEnd =
+        !logsDiv.current ||
         Math.abs(
-          (logsDiv.current?.scrollTop || 0) -
-            (logsDiv.current?.scrollHeight || 0) +
-            (logsDiv.current?.offsetHeight || 0)
-        ) < 10;
-      if (logsDiv.current && isScrollOnEnd)
-        scrollShouldStayOnEnd.current = true;
-      else scrollShouldStayOnEnd.current = false;
-      if (logs.length < 40) setLogs(logs);
-    }, 300),
+          (logsDiv.current.scrollTop || 0) -
+            (logsDiv.current.scrollHeight || 0) +
+            (logsDiv.current.offsetHeight || 0)
+        ) < 24;
+      scrollShouldStayOnEnd.current = isScrollOnEnd;
+      setLogs(nextLogs);
+    }, 200),
     []
   );
 
@@ -202,7 +211,7 @@ const CoreSettingModalContent: FC = () => {
     onMessage: (e: MessageEvent) => {
       logsTmp.push(e.data);
       if (logsTmp.length > MAX_NUMBER_OF_LOGS)
-        logsTmp = logsTmp.splice(0, logsTmp.length - MAX_NUMBER_OF_LOGS);
+        logsTmp = logsTmp.slice(logsTmp.length - MAX_NUMBER_OF_LOGS);
       updateLogs([...logsTmp]);
     },
     shouldReconnect: () => true,
@@ -211,9 +220,16 @@ const CoreSettingModalContent: FC = () => {
   });
 
   useEffect(() => {
-    if (logsDiv.current && scrollShouldStayOnEnd.current)
-      logsDiv.current.scrollTop = logsDiv.current?.scrollHeight;
-  }, [logs]);
+    if (activeTab === "logs" && logsDiv.current && scrollShouldStayOnEnd.current) {
+      logsDiv.current.scrollTop = logsDiv.current.scrollHeight;
+    }
+  }, [logs, activeTab]);
+
+  useEffect(() => {
+    if (activeTab === "config") {
+      requestAnimationFrame(() => jsonEditorApiRef.current?.layout());
+    }
+  }, [activeTab]);
 
   useEffect(() => {
     return () => {
@@ -222,6 +238,12 @@ const CoreSettingModalContent: FC = () => {
   }, []);
 
   const status = getStatus(readyState.toString());
+  const statusDotClass =
+    status === "connected"
+      ? "bg-emerald-500"
+      : status === "connecting"
+        ? "bg-amber-500 animate-pulse"
+        : "bg-muted-foreground/50";
 
   const { mutate: handleRestartCore, isLoading: isRestarting } =
     useMutation(restartCore);
@@ -270,26 +292,44 @@ const CoreSettingModalContent: FC = () => {
   };
   return (
     <form onSubmit={form.handleSubmit(handleOnSave)}>
-      <div className="overflow-visible">
-        <div>
-          <div className="flex flex-row items-start justify-between gap-2">
-            <Label>
-              {t("core.configuration")}{" "}
-              {isLoading && <Spinner className="inline h-[15px] w-[15px]" />}
-            </Label>
-            <div className="flex flex-row items-center">
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <Badge className="h-full lowercase">
-                    {version && `v${version}`}
-                  </Badge>
-                </TooltipTrigger>
-                <TooltipContent>Xray Version</TooltipContent>
-              </Tooltip>
-            </div>
-          </div>
+      <Tabs
+        value={activeTab}
+        onValueChange={(value) => setActiveTab(value as "config" | "logs")}
+        className="w-full"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2 pb-3">
+          <TabsList className="grid w-full max-w-[320px] grid-cols-2">
+            <TabsTrigger value="config" className="gap-1.5">
+              <CodeBracketIcon className="h-4 w-4" />
+              <span>{t("core.configuration")}</span>
+              {isLoading && <Spinner className="h-3.5 w-3.5" />}
+            </TabsTrigger>
+            <TabsTrigger value="logs" className="gap-1.5">
+              <CommandLineIcon className="h-4 w-4" />
+              <span>{t("core.logs")}</span>
+              <span className={cn("h-2 w-2 rounded-full", statusDotClass)} />
+            </TabsTrigger>
+          </TabsList>
+
+          {version && (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Badge variant="secondary" className="font-mono text-xs lowercase">
+                  Xray v{version}
+                </Badge>
+              </TooltipTrigger>
+              <TooltipContent>Xray Version</TooltipContent>
+            </Tooltip>
+          )}
+        </div>
+
+        <TabsContent
+          value="config"
+          forceMount
+          className="mt-0 data-[state=inactive]:hidden"
+        >
           <div
-            className="relative h-[300px] min-h-[300px] [&:fullscreen]:h-full [&:fullscreen]:min-h-full"
+            className="relative h-[520px] max-h-[62vh] min-h-[360px] overflow-hidden rounded-xl border border-border/80 [&:fullscreen]:h-full [&:fullscreen]:max-h-none [&:fullscreen]:min-h-full [&:fullscreen]:rounded-none [&:fullscreen]:border-0"
             ref={editorRef}
           >
             <Controller
@@ -303,89 +343,109 @@ const CoreSettingModalContent: FC = () => {
                 />
               )}
             />
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Button
-                  type="button"
-                  size="icon"
-                  variant="ghost"
-                  aria-label={t("core.format")}
-                  className="absolute right-10 top-2 h-6 w-6"
-                  onClick={() => jsonEditorApiRef.current?.format()}
-                >
-                  <FormatIcon />
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent>{t("core.format")}</TooltipContent>
-            </Tooltip>
-            <Button
-              type="button"
-              size="icon"
-              variant="ghost"
-              aria-label="full screen"
-              className="absolute right-4 top-2 h-6 w-6"
-              onClick={handleFullScreen}
-            >
-              {!isFullScreen ? <FullScreenIcon /> : <ExitFullScreenIcon />}
-            </Button>
+            <div className="absolute right-4 top-2.5 z-10 flex items-center gap-1 rounded-lg border border-border/80 bg-card/90 p-0.5 shadow-sm backdrop-blur-sm">
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button
+                    type="button"
+                    size="icon"
+                    variant="ghost"
+                    aria-label={t("core.format")}
+                    className="h-7 w-7 rounded-md"
+                    onClick={() => jsonEditorApiRef.current?.format()}
+                  >
+                    <FormatIcon />
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent>{t("core.format")}</TooltipContent>
+              </Tooltip>
+              <Button
+                type="button"
+                size="icon"
+                variant="ghost"
+                aria-label="full screen"
+                className="h-7 w-7 rounded-md"
+                onClick={handleFullScreen}
+              >
+                {!isFullScreen ? <FullScreenIcon /> : <ExitFullScreenIcon />}
+              </Button>
+            </div>
           </div>
-        </div>
-        <div className="mt-4">
-          <div
-            className="flex flex-row items-center justify-between"
-            style={{ paddingBottom: "1rem" }}
-          >
-            <div className="flex flex-row items-center gap-2">
-              {nodes?.[0] && (
-                <Select
-                  value={selectedNode || "host"}
-                  disabled={disabled}
-                  onValueChange={(value) => {
-                    const node = nodes?.find((s) => String(s.id) === value);
-                    handleLog(
-                      value,
-                      value === "host" ? "Master" : node ? t(node.name) : value
-                    );
-                  }}
-                >
-                  <SelectTrigger className="h-9 w-auto">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="host">Master</SelectItem>
-                    {nodes &&
-                      nodes.map((s) => {
-                        return (
+        </TabsContent>
+
+        <TabsContent value="logs" className="mt-0">
+          <div className="flex h-[520px] max-h-[62vh] min-h-[360px] flex-col gap-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                {nodes?.[0] && (
+                  <Select
+                    value={selectedNode || "host"}
+                    disabled={disabled}
+                    onValueChange={(value) => handleLog(value)}
+                  >
+                    <SelectTrigger className="h-8 w-auto min-w-[140px] rounded-lg text-xs">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="host">Master</SelectItem>
+                      {nodes &&
+                        nodes.map((s) => (
                           <SelectItem key={s.address} value={String(s.id)}>
                             {t(s.name)}
                           </SelectItem>
-                        );
-                      })}
-                  </SelectContent>
-                </Select>
-              )}
-              <Label className="w-au">{t("core.logs")}</Label>
+                        ))}
+                    </SelectContent>
+                  </Select>
+                )}
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-border/80 bg-muted/50 px-2.5 py-1 text-xs font-medium text-muted-foreground">
+                  <span className={cn("h-2 w-2 rounded-full", statusDotClass)} />
+                  {t(`core.socket.${status}`)}
+                </span>
+              </div>
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                className="h-8 gap-1.5 text-xs text-muted-foreground hover:text-foreground"
+                onClick={clearLogs}
+                disabled={logs.length === 0}
+              >
+                <TrashIcon className="h-3.5 w-3.5" />
+                {t("core.clearLogs")}
+              </Button>
             </div>
-            <Label>{t(`core.socket.${status}`)}</Label>
+
+            <div
+              className="flex-1 overflow-y-auto rounded-xl border border-border/80 bg-muted/40 p-3.5 font-mono text-xs leading-relaxed dark:bg-[#0b0e14]"
+              ref={logsDiv}
+            >
+              {logs.length === 0 ? (
+                <p className="text-muted-foreground/70">
+                  {t(`core.socket.${status}`)}...
+                </p>
+              ) : (
+                logs.map((message, i) => (
+                  <p
+                    className="whitespace-pre-wrap break-all text-foreground/85"
+                    key={i}
+                  >
+                    {message}
+                  </p>
+                ))
+              )}
+            </div>
           </div>
-          <div
-            className="max-h-[250px] min-h-[200px] overflow-y-auto rounded-[5px] border border-gray-300 bg-[#F9F9F9] p-2 dark:border-gray-500 dark:bg-[#2e3440]"
-            ref={logsDiv}
-          >
-            {logs.map((message, i) => (
-              <p className="whitespace-pre-line text-xs opacity-80" key={i}>
-                {message}
-              </p>
-            ))}
-          </div>
-        </div>
-      </div>
+        </TabsContent>
+      </Tabs>
+
       <DialogFooter className="mt-4 sm:justify-between">
         <div className="flex flex-row items-center gap-2">
           <Button
             type="button"
             size="sm"
+            variant="outline"
             onClick={() => handleRestartCore()}
+            disabled={isRestarting}
           >
             <ReloadIcon
               className={classNames({

@@ -1,4 +1,4 @@
-import { EllipsisVerticalIcon } from "@heroicons/react/24/outline";
+import { ChevronDownIcon } from "@heroicons/react/24/outline";
 import {
   Accordion,
   AccordionContent,
@@ -43,7 +43,7 @@ const InboundCard: FC<{
       className={cn(
         "flex cursor-pointer items-center justify-between gap-2 overflow-hidden rounded-lg border border-border/80 bg-card/60 px-3 py-2 text-sm font-medium capitalize transition-colors hover:bg-accent/50",
         checked &&
-          "border-primary/40 bg-primary/5 font-medium ring-1 ring-primary/40"
+          "border-primary/40 bg-primary/5 font-medium ring-1 ring-primary/30"
       )}
     >
       <span className="flex min-w-0 flex-1 items-center gap-2">
@@ -59,11 +59,12 @@ const InboundCard: FC<{
             checked ? "opacity-100" : "opacity-75"
           )}
         >
-          {inbound.tag} <span className="text-muted-foreground">({inbound.network})</span>
+          {inbound.tag}{" "}
+          <span className="text-muted-foreground">({inbound.network})</span>
         </span>
       </span>
       {inbound.tls && inbound.tls != "none" && (
-        <Badge variant="secondary" className="text-xs opacity-80">
+        <Badge variant="secondary" className="text-[11px] opacity-85">
           {inbound.tls}
         </Badge>
       )}
@@ -157,19 +158,18 @@ const RadioCard: FC<{
       disabled={!protocolHasInbound}
       className={cn(
         "overflow-hidden rounded-xl border border-border/80 transition-all",
-        shouldBeDisabled ? "bg-muted/40 opacity-60" : "bg-card",
+        shouldBeDisabled ? "bg-muted/30 opacity-55" : "bg-card/80 hover:border-border",
         isSelected &&
-          "border-primary/50 bg-primary/[0.04] ring-1 ring-primary/40"
+          "border-primary/45 bg-primary/[0.04] ring-1 ring-primary/30"
       )}
     >
-      <div className="relative flex items-start">
-        {isPartialSelected && (
-          <span className="absolute right-2 top-2 z-10 h-2 w-2 rounded-full bg-amber-500" />
-        )}
+      <div className="relative flex items-center">
         <label
           className={cn(
-            "relative min-w-0 flex-1 px-3.5 py-2.5 capitalize",
-            shouldBeDisabled ? "pointer-events-none cursor-not-allowed" : "cursor-pointer"
+            "relative flex min-w-0 flex-1 items-start gap-3 px-3.5 py-2.5",
+            shouldBeDisabled
+              ? "pointer-events-none cursor-not-allowed"
+              : "cursor-pointer"
           )}
         >
           <Checkbox
@@ -179,50 +179,61 @@ const RadioCard: FC<{
               if (shouldBeDisabled) return;
               onToggle(value === true);
             }}
-            className="sr-only"
+            className="mt-0.5 shrink-0"
           />
-          <p
-            className={cn(
-              "text-sm",
-              shouldBeDisabled
-                ? "text-muted-foreground/70"
-                : "text-foreground",
-              isSelected ? "font-semibold" : "font-medium opacity-85"
-            )}
-          >
-            {title}
-          </p>
-          <p
-            className={cn(
-              "mt-0.5 text-xs",
-              shouldBeDisabled
-                ? "text-muted-foreground/60"
-                : "text-muted-foreground",
-              isSelected ? "opacity-100" : "opacity-85"
-            )}
-          >
-            {description}
-          </p>
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-2">
+              <p
+                className={cn(
+                  "text-sm uppercase tracking-tight",
+                  shouldBeDisabled
+                    ? "text-muted-foreground/70"
+                    : "text-foreground",
+                  isSelected ? "font-semibold" : "font-medium opacity-85"
+                )}
+              >
+                {title}
+              </p>
+              {isSelected && protocolHasInbound && (
+                <span
+                  className={cn(
+                    "inline-flex items-center rounded-md px-1.5 py-0.5 font-mono text-[10px] font-medium tabular-nums",
+                    isPartialSelected
+                      ? "bg-amber-500/15 text-amber-600 dark:text-amber-400"
+                      : "bg-primary/10 text-primary"
+                  )}
+                >
+                  {selectedInbounds.length}/{protocolInbounds.length}
+                </span>
+              )}
+            </div>
+            <p
+              className={cn(
+                "mt-0.5 text-xs leading-snug",
+                shouldBeDisabled
+                  ? "text-muted-foreground/60"
+                  : "text-muted-foreground"
+              )}
+            >
+              {description}
+            </p>
+          </div>
         </label>
         {isSelected && protocolHasInbound && (
-          <AccordionTrigger
-            className="mt-1 mr-1 h-auto w-auto shrink-0 flex-none p-0 hover:no-underline [&>svg:last-child]:hidden"
-          >
-            <span className="inline-flex h-9 w-9 items-center justify-center rounded-lg transition-colors hover:bg-accent">
-              <EllipsisVerticalIcon className="h-5 w-5 stroke-2 text-primary" />
+          <AccordionTrigger className="mr-1.5 h-auto w-auto shrink-0 flex-none p-0 hover:no-underline [&>svg:last-child]:hidden [&[data-state=open]>span>svg]:rotate-180">
+            <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-accent hover:text-foreground">
+              <ChevronDownIcon className="h-4 w-4 transition-transform duration-200" />
             </span>
           </AccordionTrigger>
         )}
       </div>
-      <AccordionContent
-        className={cn(
-          "rounded-b-xl px-2.5 pb-3 pt-0"
-        )}
-      >
-        <div className="flex w-full flex-col gap-2.5 rounded-lg border border-border/80 bg-muted/40 p-3">
-          <div className="flex w-full flex-col items-start gap-1">
-            <p className="text-sm">{t("inbound")}</p>
-            <div className="flex w-full flex-col gap-2">
+      <AccordionContent className="px-3 pb-3 pt-0">
+        <div className="flex w-full flex-col gap-3 rounded-lg border border-border/70 bg-muted/35 p-3">
+          <div className="flex w-full flex-col items-start gap-1.5">
+            <p className="text-xs font-medium capitalize text-muted-foreground">
+              {t("inbound")}
+            </p>
+            <div className="flex w-full flex-col gap-1.5">
               {(
                 (inbounds.get(title as ProtocolType) as InboundType[]) || []
               ).map((inbound) => (
@@ -241,11 +252,14 @@ const RadioCard: FC<{
               ))}
             </div>
           </div>
+
           {title === "vmess" && isSelected && (
-            <label className="flex h-[66px] w-full flex-col items-start gap-1">
-              <span className="text-sm">ID</span>
+            <label className="flex w-full flex-col items-start gap-1.5">
+              <span className="text-xs font-medium text-muted-foreground">
+                ID
+              </span>
               <Input
-                className="h-9 text-xs"
+                className="h-9 font-mono text-xs"
                 placeholder={t("userDialog.generatedByDefault")}
                 disabled={disabled}
                 {...form.register("proxies.vmess.id")}
@@ -253,18 +267,22 @@ const RadioCard: FC<{
             </label>
           )}
           {title === "vless" && isSelected && (
-            <div className="flex w-full flex-col items-start gap-2">
-              <label className="flex h-[66px] w-full flex-col items-start gap-1">
-                <span className="text-sm">ID</span>
+            <div className="flex w-full flex-col items-start gap-2.5">
+              <label className="flex w-full flex-col items-start gap-1.5">
+                <span className="text-xs font-medium text-muted-foreground">
+                  ID
+                </span>
                 <Input
-                  className="h-9 text-xs"
+                  className="h-9 font-mono text-xs"
                   placeholder={t("userDialog.generatedByDefault")}
                   disabled={disabled}
                   {...form.register("proxies.vless.id")}
                 />
               </label>
-              <label className="flex h-[66px] w-full flex-col items-start gap-1">
-                <span className="text-sm">Flow</span>
+              <label className="flex w-full flex-col items-start gap-1.5">
+                <span className="text-xs font-medium text-muted-foreground">
+                  Flow
+                </span>
                 <ProtocolSelect
                   name="proxies.vless.flow"
                   options={XTLSFlows}
@@ -274,10 +292,12 @@ const RadioCard: FC<{
             </div>
           )}
           {title === "trojan" && isSelected && (
-            <label className="flex h-[66px] w-full flex-col items-start gap-1">
-              <span className="text-sm">{t("password")}</span>
+            <label className="flex w-full flex-col items-start gap-1.5">
+              <span className="text-xs font-medium text-muted-foreground">
+                {t("password")}
+              </span>
               <Input
-                className="h-9 text-xs"
+                className="h-9 font-mono text-xs"
                 placeholder={t("userDialog.generatedByDefault")}
                 disabled={disabled}
                 {...form.register("proxies.trojan.password")}
@@ -285,10 +305,12 @@ const RadioCard: FC<{
             </label>
           )}
           {title === "hysteria" && isSelected && (
-            <label className="flex h-[66px] w-full flex-col items-start gap-1">
-              <span className="text-sm">{t("password")}</span>
+            <label className="flex w-full flex-col items-start gap-1.5">
+              <span className="text-xs font-medium text-muted-foreground">
+                {t("password")}
+              </span>
               <Input
-                className="h-9 text-xs"
+                className="h-9 font-mono text-xs"
                 placeholder={t("userDialog.generatedByDefault")}
                 disabled={disabled}
                 {...form.register("proxies.hysteria.auth")}
@@ -296,18 +318,22 @@ const RadioCard: FC<{
             </label>
           )}
           {title === "shadowsocks" && isSelected && (
-            <div className="flex w-full flex-col items-start gap-2">
-              <label className="flex h-[66px] w-full flex-col items-start gap-1">
-                <span className="text-sm">{t("password")}</span>
+            <div className="flex w-full flex-col items-start gap-2.5">
+              <label className="flex w-full flex-col items-start gap-1.5">
+                <span className="text-xs font-medium text-muted-foreground">
+                  {t("password")}
+                </span>
                 <Input
-                  className="h-9 text-xs"
+                  className="h-9 font-mono text-xs"
                   placeholder={t("userDialog.generatedByDefault")}
                   disabled={disabled}
                   {...form.register("proxies.shadowsocks.password")}
                 />
               </label>
-              <label className="flex h-[66px] w-full flex-col items-start gap-1">
-                <span className="text-sm">{t("userDialog.method")}</span>
+              <label className="flex w-full flex-col items-start gap-1.5">
+                <span className="text-xs font-medium text-muted-foreground">
+                  {t("userDialog.method")}
+                </span>
                 <ProtocolSelect
                   name="proxies.shadowsocks.method"
                   options={shadowsocksMethods.map((method) => ({

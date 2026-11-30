@@ -1,10 +1,13 @@
 import {
+  ArrowDownIcon,
+  ArrowUpIcon,
   ExclamationTriangleIcon,
   InformationCircleIcon,
   MapIcon,
+  PlusIcon,
+  TrashIcon,
 } from "@heroicons/react/24/outline";
-import { Input } from "components/Input";
-import { Textarea } from "components/Textarea";
+import { Badge } from "components/ui/badge";
 import { Button } from "components/ui/button";
 import {
   Dialog,
@@ -13,6 +16,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "components/ui/dialog";
+import { Input as UiInput } from "components/ui/input";
 import { Label } from "components/ui/label";
 import {
   Select,
@@ -23,8 +27,15 @@ import {
 } from "components/ui/select";
 import { Switch } from "components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "components/ui/tabs";
+import { Textarea as UiTextarea } from "components/ui/textarea";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "components/ui/tooltip";
 import { useClientRouting } from "contexts/ClientRoutingContext";
 import { useDashboard } from "contexts/DashboardContext";
+import { cn } from "lib/utils";
 import { FC, useEffect, useState } from "react";
 import {
   Controller,
@@ -102,6 +113,28 @@ type HappListName =
 
 type DetailItem = { loc?: unknown; msg?: unknown };
 
+const ACTION_STYLE: Record<
+  RoutingAction,
+  { dot: string; badge: string; border: string }
+> = {
+  direct: {
+    dot: "bg-emerald-500",
+    badge:
+      "border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400",
+    border: "border-l-emerald-500",
+  },
+  proxy: {
+    dot: "bg-primary",
+    badge: "border-primary/30 bg-primary/10 text-primary",
+    border: "border-l-primary",
+  },
+  block: {
+    dot: "bg-destructive",
+    badge: "border-destructive/30 bg-destructive/10 text-destructive",
+    border: "border-l-destructive",
+  },
+};
+
 const emptyForm: FormValues = {
   happ: {
     enabled: false,
@@ -132,6 +165,8 @@ const splitLines = (value: string) =>
     .split(/\r?\n/)
     .map((line) => line.trim())
     .filter((line) => line.length > 0);
+
+const countLines = (value?: string) => (value ? splitLines(value).length : 0);
 
 const toForm = (settings: ClientRoutingResponse): FormValues => ({
   happ: {
@@ -239,38 +274,97 @@ const Spinner = () => (
   </svg>
 );
 
-const EnabledSwitch: FC<{
-  form: RoutingForm;
-  name: "happ.enabled" | "mihomo.enabled";
-}> = ({ form, name }) => (
-  <Controller
-    name={name}
-    control={form.control}
-    render={({ field }) => (
-      <Switch
-        checked={field.value}
-        onCheckedChange={(checked) => field.onChange(checked)}
-      />
-    )}
-  />
+const InfoTip: FC<{ text: string }> = ({ text }) => (
+  <Tooltip>
+    <TooltipTrigger asChild>
+      <button
+        type="button"
+        className="inline-flex items-center text-muted-foreground/70 transition-colors hover:text-foreground"
+        tabIndex={-1}
+      >
+        <InformationCircleIcon className="h-4 w-4" />
+      </button>
+    </TooltipTrigger>
+    <TooltipContent className="max-w-xs text-xs leading-relaxed">
+      {text}
+    </TooltipContent>
+  </Tooltip>
 );
 
+const ProfileToggleCard: FC<{
+  form: RoutingForm;
+  name: "happ.enabled" | "mihomo.enabled";
+  description: string;
+}> = ({ form, name, description }) => {
+  const { t } = useTranslation();
+  const enabled = form.watch(name);
+
+  return (
+    <div
+      className={cn(
+        "flex items-start justify-between gap-4 rounded-xl border p-4 transition-colors",
+        enabled
+          ? "border-emerald-500/30 bg-emerald-500/[0.04]"
+          : "border-border/80 bg-muted/25"
+      )}
+    >
+      <div className="space-y-1">
+        <div className="flex items-center gap-2">
+          <span
+            className={cn(
+              "h-2 w-2 rounded-full transition-colors",
+              enabled ? "bg-emerald-500" : "bg-muted-foreground/40"
+            )}
+          />
+          <span className="text-sm font-semibold">
+            {t("clientRouting.enabled")}
+          </span>
+        </div>
+        <p className="text-xs leading-relaxed text-muted-foreground">
+          {description}
+        </p>
+      </div>
+      <Controller
+        name={name}
+        control={form.control}
+        render={({ field }) => (
+          <Switch
+            className="mt-0.5 shrink-0"
+            checked={field.value}
+            onCheckedChange={(checked) => field.onChange(checked)}
+          />
+        )}
+      />
+    </div>
+  );
+};
+
 const FieldSelect: FC<{
-  label: string;
+  label?: string;
   value: string;
   onChange: (value: string) => void;
-  options: { value: string; label: string }[];
-}> = ({ label, value, onChange, options }) => (
+  options: { value: string; label: string; dot?: string }[];
+  triggerClassName?: string;
+}> = ({ label, value, onChange, options, triggerClassName }) => (
   <div className="w-full">
-    <Label className="mb-2 block">{label}</Label>
+    {label && (
+      <Label className="mb-1.5 block text-xs font-medium text-muted-foreground">
+        {label}
+      </Label>
+    )}
     <Select value={value} onValueChange={onChange}>
-      <SelectTrigger>
+      <SelectTrigger className={triggerClassName}>
         <SelectValue />
       </SelectTrigger>
       <SelectContent>
         {options.map((option) => (
           <SelectItem key={option.value} value={option.value}>
-            {option.label}
+            <span className="inline-flex items-center gap-2">
+              {option.dot && (
+                <span className={cn("h-2 w-2 rounded-full", option.dot)} />
+              )}
+              <span>{option.label}</span>
+            </span>
           </SelectItem>
         ))}
       </SelectContent>
@@ -288,6 +382,9 @@ export const ClientRoutingDialog: FC = () => {
   const [validationErrors, setValidationErrors] = useState<string[]>([]);
   const form = useForm<FormValues>({ defaultValues: emptyForm });
   const rules = useFieldArray({ control: form.control, name: "mihomo.rules" });
+
+  const happEnabled = form.watch("happ.enabled");
+  const mihomoEnabled = form.watch("mihomo.enabled");
 
   const close = () => {
     if (isPostLoading) return;
@@ -344,6 +441,7 @@ export const ClientRoutingDialog: FC = () => {
   });
 
   const canSave = ready && !fetchError && !isPostLoading;
+
   return (
     <Dialog
       open={isEditingClientRouting}
@@ -361,95 +459,122 @@ export const ClientRoutingDialog: FC = () => {
         }}
       >
         <DialogHeader>
-          <DialogTitle className="flex flex-row items-center gap-2 pr-6">
+          <DialogTitle className="flex flex-row items-center gap-2 pr-6 text-lg font-semibold">
             <Icon color="primary">
               <MapIcon className="h-5 w-5 text-white" />
             </Icon>
             {t("clientRouting.title")}
           </DialogTitle>
         </DialogHeader>
-        <form onSubmit={onSubmit}>
-          <div className="max-h-[70vh] overflow-y-auto">
-            {!ready && !fetchError && (
-              <div className="flex flex-row items-center justify-center gap-2 py-8">
-                <Spinner />
-                <p>{t("clientRouting.loading")}</p>
-              </div>
-            )}
-            {!!fetchError && (
-              <div className="flex items-start gap-2 rounded-md border border-destructive/50 bg-destructive/10 p-3 text-destructive">
-                <ExclamationTriangleIcon className="mt-0.5 h-5 w-5 shrink-0" />
-                <div className="flex-1">
-                  <p>{t("clientRouting.loadError")}</p>
-                  <Button
-                    className="mt-3"
-                    size="sm"
-                    onClick={retry}
-                    type="button"
-                  >
-                    {t("clientRouting.retry")}
-                  </Button>
-                </div>
-              </div>
-            )}
-            {ready && !fetchError && (
-              <div className="flex flex-col gap-4">
-                <div className="flex items-start gap-2 rounded-md border border-primary/40 bg-primary/10 p-3">
-                  <InformationCircleIcon className="mt-0.5 h-5 w-5 shrink-0 text-primary" />
-                  <div>
-                    <p className="text-sm">{t("clientRouting.hint.effect")}</p>
-                    <p className="mt-1 text-sm">{t("clientRouting.hint.geo")}</p>
-                  </div>
-                </div>
-                <fieldset
-                  disabled={isPostLoading}
-                  style={{ border: 0, padding: 0, margin: 0 }}
+
+        <form onSubmit={onSubmit} className="flex flex-col">
+          {!ready && !fetchError && (
+            <div className="flex flex-row items-center justify-center gap-2.5 py-12 text-sm text-muted-foreground">
+              <Spinner />
+              <p>{t("clientRouting.loading")}</p>
+            </div>
+          )}
+
+          {!!fetchError && (
+            <div className="flex items-start gap-3 rounded-xl border border-destructive/40 bg-destructive/10 p-4 text-destructive">
+              <ExclamationTriangleIcon className="mt-0.5 h-5 w-5 shrink-0" />
+              <div className="flex-1">
+                <p className="text-sm font-medium">
+                  {t("clientRouting.loadError")}
+                </p>
+                <Button
+                  className="mt-3"
+                  size="sm"
+                  variant="outline"
+                  onClick={retry}
+                  type="button"
                 >
-                  <Tabs defaultValue="happ">
-                    <TabsList className="w-full overflow-x-auto">
-                      <TabsTrigger className="flex-1" value="happ">
-                        {t("clientRouting.happTab")}
-                      </TabsTrigger>
-                      <TabsTrigger className="flex-1" value="mihomo">
-                        {t("clientRouting.mihomoTab")}
-                      </TabsTrigger>
-                    </TabsList>
-                    <TabsContent value="happ" className="px-0 md:px-4">
-                      <HappFields form={form} />
-                    </TabsContent>
-                    <TabsContent value="mihomo" className="px-0 md:px-4">
-                      <MihomoFields form={form} rules={rules} />
-                    </TabsContent>
-                  </Tabs>
-                </fieldset>
-                {validationErrors.length > 0 && (
-                  <div className="flex items-start gap-2 rounded-md border border-destructive/50 bg-destructive/10 p-3 text-destructive">
-                    <ExclamationTriangleIcon className="mt-0.5 h-5 w-5 shrink-0" />
-                    <div>
-                      <p className="font-semibold">
-                        {t("clientRouting.validationErrors")}
-                      </p>
-                      {validationErrors.map((message, index) => (
-                        <p key={`${index}-${message}`} className="text-sm">
-                          {message}
-                        </p>
-                      ))}
-                    </div>
-                  </div>
-                )}
+                  {t("clientRouting.retry")}
+                </Button>
               </div>
-            )}
-          </div>
-          <DialogFooter className="mt-4">
+            </div>
+          )}
+
+          {ready && !fetchError && (
+            <fieldset
+              disabled={isPostLoading}
+              className="m-0 min-w-0 border-0 p-0"
+            >
+              <Tabs defaultValue="happ" className="w-full">
+                <div className="mb-3 flex flex-col gap-2.5">
+                  <TabsList className="grid w-full grid-cols-2">
+                    <TabsTrigger value="happ" className="gap-2">
+                      <span
+                        className={cn(
+                          "h-2 w-2 rounded-full",
+                          happEnabled
+                            ? "bg-emerald-500"
+                            : "bg-muted-foreground/40"
+                        )}
+                      />
+                      <span>{t("clientRouting.happTab")}</span>
+                    </TabsTrigger>
+                    <TabsTrigger value="mihomo" className="gap-2">
+                      <span
+                        className={cn(
+                          "h-2 w-2 rounded-full",
+                          mihomoEnabled
+                            ? "bg-emerald-500"
+                            : "bg-muted-foreground/40"
+                        )}
+                      />
+                      <span>{t("clientRouting.mihomoTab")}</span>
+                    </TabsTrigger>
+                  </TabsList>
+
+                  <div className="flex items-start gap-2 rounded-xl border border-border/70 bg-muted/30 px-3.5 py-2.5 text-xs text-muted-foreground">
+                    <InformationCircleIcon className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
+                    <p className="leading-relaxed">
+                      {t("clientRouting.hint.effect")}{" "}
+                      {t("clientRouting.hint.geo")}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="max-h-[58vh] overflow-y-auto pr-1">
+                  <TabsContent value="happ" className="mt-0">
+                    <HappFields form={form} />
+                  </TabsContent>
+                  <TabsContent value="mihomo" className="mt-0">
+                    <MihomoFields form={form} rules={rules} />
+                  </TabsContent>
+                </div>
+              </Tabs>
+            </fieldset>
+          )}
+
+          {validationErrors.length > 0 && (
+            <div className="mt-3 flex items-start gap-2.5 rounded-xl border border-destructive/40 bg-destructive/10 p-3 text-destructive">
+              <ExclamationTriangleIcon className="mt-0.5 h-5 w-5 shrink-0" />
+              <div className="space-y-0.5">
+                <p className="text-xs font-semibold">
+                  {t("clientRouting.validationErrors")}
+                </p>
+                {validationErrors.map((message, index) => (
+                  <p key={`${index}-${message}`} className="text-xs">
+                    {message}
+                  </p>
+                ))}
+              </div>
+            </div>
+          )}
+
+          <DialogFooter className="mt-4 border-t border-border/60 pt-4">
             <Button
               type="button"
+              size="sm"
               variant="outline"
               onClick={close}
               disabled={isPostLoading}
             >
               {t("clientRouting.cancel")}
             </Button>
-            <Button type="submit" disabled={!canSave}>
+            <Button size="sm" className="px-5" type="submit" disabled={!canSave}>
               {isPostLoading && <Spinner />}
               {t("clientRouting.save")}
             </Button>
@@ -463,79 +588,125 @@ export const ClientRoutingDialog: FC = () => {
 const HappFields: FC<{ form: RoutingForm }> = ({ form }) => {
   const { t } = useTranslation();
   const sections = ["direct", "proxy", "block"] as const;
+
   return (
-    <div className="flex flex-col gap-4">
-      <p className="text-sm">{t("clientRouting.hint.happJson")}</p>
-      <div className="flex items-center gap-2">
-        <span>{t("clientRouting.enabled")}</span>
-        <EnabledSwitch form={form} name="happ.enabled" />
-      </div>
-      <div className="flex flex-col items-start gap-4 md:flex-row">
-        <div className="w-full">
+    <div className="flex flex-col gap-4 pb-1">
+      <ProfileToggleCard
+        form={form}
+        name="happ.enabled"
+        description={t("clientRouting.hint.happJson")}
+      />
+
+      <div className="space-y-4 rounded-xl border border-border/80 bg-card/50 p-4">
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+          <div>
+            <Controller
+              control={form.control}
+              name="happ.default_action"
+              render={({ field }) => (
+                <FieldSelect
+                  label={t("clientRouting.defaultAction")}
+                  value={field.value}
+                  onChange={field.onChange}
+                  options={HAPP_ACTIONS.map((action) => ({
+                    value: action,
+                    label: t(`clientRouting.action.${action}`),
+                    dot: ACTION_STYLE[action].dot,
+                  }))}
+                />
+              )}
+            />
+            <p className="mt-1.5 text-xs text-muted-foreground">
+              {t("clientRouting.defaultActionHint")}
+            </p>
+          </div>
+
           <Controller
             control={form.control}
-            name="happ.default_action"
+            name="happ.domain_strategy"
             render={({ field }) => (
               <FieldSelect
-                label={t("clientRouting.defaultAction")}
+                label={t("clientRouting.domainStrategy")}
                 value={field.value}
                 onChange={field.onChange}
-                options={HAPP_ACTIONS.map((action) => ({
-                  value: action,
-                  label: t(`clientRouting.action.${action}`),
+                options={DOMAIN_STRATEGIES.map((strategy) => ({
+                  value: strategy,
+                  label: strategy,
                 }))}
               />
             )}
           />
-          <p className="mt-1 text-sm text-muted-foreground">
-            {t("clientRouting.defaultActionHint")}
-          </p>
         </div>
-        <Controller
-          control={form.control}
-          name="happ.domain_strategy"
-          render={({ field }) => (
-            <FieldSelect
-              label={t("clientRouting.domainStrategy")}
-              value={field.value}
-              onChange={field.onChange}
-              options={DOMAIN_STRATEGIES.map((strategy) => ({
-                value: strategy,
-                label: strategy,
-              }))}
-            />
-          )}
-        />
+
+        <div className="border-t border-border/60 pt-4">
+          <UrlFields
+            geoipName="happ.geoip_url"
+            geositeName="happ.geosite_url"
+            form={form}
+          />
+        </div>
       </div>
-      <UrlFields
-        geoipName="happ.geoip_url"
-        geositeName="happ.geosite_url"
-        form={form}
-      />
-      {sections.map((section) => (
-        <div key={section}>
-          <p className="font-semibold">
-            {t(`clientRouting.section.${section}`)}
-          </p>
-          <p className="mb-2 text-sm text-muted-foreground">
-            {t(`clientRouting.section.${section}Help`)}
-          </p>
-          <ListField
-            label={t("clientRouting.sites")}
-            example={t("clientRouting.sitesExample")}
-            hint={t("clientRouting.happSitesHint")}
-            name={`happ.${section}_sites`}
-            form={form}
-          />
-          <ListField
-            label={t("clientRouting.ips")}
-            example={t("clientRouting.ipsExample")}
-            hint={t("clientRouting.happIpsHint")}
-            name={`happ.${section}_ips`}
-            form={form}
-          />
-        </div>
-      ))}
+
+      <div className="flex flex-col gap-3">
+        {sections.map((section) => {
+          const sitesValue = form.watch(`happ.${section}_sites`);
+          const ipsValue = form.watch(`happ.${section}_ips`);
+          const totalCount = countLines(sitesValue) + countLines(ipsValue);
+          const style = ACTION_STYLE[section];
+
+          return (
+            <div
+              key={section}
+              className={cn(
+                "rounded-xl border border-border/80 border-l-2 bg-card/50 p-4",
+                style.border
+              )}
+            >
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <span
+                    className={cn(
+                      "inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-xs font-semibold",
+                      style.badge
+                    )}
+                  >
+                    <span className={cn("h-1.5 w-1.5 rounded-full", style.dot)} />
+                    {t(`clientRouting.section.${section}`)}
+                  </span>
+                  <span className="text-xs text-muted-foreground">
+                    {t(`clientRouting.section.${section}Help`)}
+                  </span>
+                </div>
+                <Badge
+                  variant="secondary"
+                  className="font-mono text-[11px] tabular-nums"
+                >
+                  {totalCount}
+                </Badge>
+              </div>
+
+              <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                <ListField
+                  label={t("clientRouting.sites")}
+                  example={t("clientRouting.sitesExample")}
+                  hint={t("clientRouting.happSitesHint")}
+                  count={countLines(sitesValue)}
+                  name={`happ.${section}_sites`}
+                  form={form}
+                />
+                <ListField
+                  label={t("clientRouting.ips")}
+                  example={t("clientRouting.ipsExample")}
+                  hint={t("clientRouting.happIpsHint")}
+                  count={countLines(ipsValue)}
+                  name={`happ.${section}_ips`}
+                  form={form}
+                />
+              </div>
+            </div>
+          );
+        })}
+      </div>
     </div>
   );
 };
@@ -545,128 +716,235 @@ const MihomoFields: FC<{ form: RoutingForm; rules: RoutingRules }> = ({
   rules,
 }) => {
   const { t } = useTranslation();
+  const defaultAction = form.watch("mihomo.default_action");
+  const matchStyle = ACTION_STYLE[defaultAction];
+
+  const appendRule = () =>
+    rules.append({ type: "domain_suffix", value: "", action: "direct" });
+
   return (
-    <div className="flex flex-col gap-4">
-      <p className="text-sm">{t("clientRouting.hint.mihomo")}</p>
-      <div className="flex items-center gap-2">
-        <span>{t("clientRouting.enabled")}</span>
-        <EnabledSwitch form={form} name="mihomo.enabled" />
-      </div>
-      <div>
-        <Controller
-          control={form.control}
-          name="mihomo.default_action"
-          render={({ field }) => (
-            <FieldSelect
-              label={t("clientRouting.defaultAction")}
-              value={field.value}
-              onChange={field.onChange}
-              options={RULE_ACTIONS.map((action) => ({
-                value: action,
-                label: t(`clientRouting.action.${action}`),
-              }))}
-            />
-          )}
-        />
-        <p className="mt-1 text-sm text-muted-foreground">
-          {t("clientRouting.defaultActionHint")} {t("clientRouting.matchHint")}
-        </p>
-      </div>
-      <UrlFields
-        geoipName="mihomo.geoip_url"
-        geositeName="mihomo.geosite_url"
+    <div className="flex flex-col gap-4 pb-1">
+      <ProfileToggleCard
         form={form}
+        name="mihomo.enabled"
+        description={t("clientRouting.hint.mihomo")}
       />
-      <p className="font-semibold">{t("clientRouting.rules")}</p>
-      <p className="text-sm text-muted-foreground">
-        {t("clientRouting.suffixHint")}
-      </p>
-      {rules.fields.map((field, index) => (
-        <div
-          key={field.id}
-          className="flex flex-col items-end gap-2 md:flex-row"
-        >
-          <Controller
-            control={form.control}
-            name={`mihomo.rules.${index}.type`}
-            render={({ field: typeField }) => (
-              <FieldSelect
-                label={t("clientRouting.ruleType")}
-                value={typeField.value}
-                onChange={typeField.onChange}
-                options={RULE_TYPES.map((type) => ({
-                  value: type,
-                  label: t(`clientRouting.type.${type}`),
-                }))}
+
+      <div className="space-y-4 rounded-xl border border-border/80 bg-card/50 p-4">
+        <div>
+          <div className="max-w-xs">
+            <Controller
+              control={form.control}
+              name="mihomo.default_action"
+              render={({ field }) => (
+                <FieldSelect
+                  label={t("clientRouting.defaultAction")}
+                  value={field.value}
+                  onChange={field.onChange}
+                  options={RULE_ACTIONS.map((action) => ({
+                    value: action,
+                    label: t(`clientRouting.action.${action}`),
+                    dot: ACTION_STYLE[action].dot,
+                  }))}
+                />
+              )}
+            />
+          </div>
+          <p className="mt-1.5 text-xs text-muted-foreground">
+            {t("clientRouting.defaultActionHint")} {t("clientRouting.matchHint")}
+          </p>
+        </div>
+
+        <div className="border-t border-border/60 pt-4">
+          <UrlFields
+            geoipName="mihomo.geoip_url"
+            geositeName="mihomo.geosite_url"
+            form={form}
+          />
+        </div>
+      </div>
+
+      <div className="overflow-hidden rounded-xl border border-border/80 bg-card/50">
+        <div className="flex flex-wrap items-center justify-between gap-2 p-4">
+          <div className="space-y-0.5">
+            <div className="flex items-center gap-2">
+              <p className="text-sm font-semibold">{t("clientRouting.rules")}</p>
+              <Badge
+                variant="secondary"
+                className="font-mono text-[11px] tabular-nums"
+              >
+                {rules.fields.length}
+              </Badge>
+            </div>
+            <p className="text-xs text-muted-foreground">
+              {t("clientRouting.suffixHint")}
+            </p>
+          </div>
+          <Button
+            type="button"
+            size="sm"
+            variant="secondary"
+            className="gap-1.5"
+            onClick={appendRule}
+          >
+            <PlusIcon className="h-4 w-4" />
+            {t("clientRouting.add")}
+          </Button>
+        </div>
+
+        {rules.fields.length > 0 && (
+          <div className="hidden grid-cols-[28px_150px_1fr_120px_96px] items-center gap-2 border-y border-border/60 bg-muted/40 px-3 py-2 text-[11px] font-medium uppercase tracking-wider text-muted-foreground md:grid">
+            <span className="text-center">#</span>
+            <span>{t("clientRouting.ruleType")}</span>
+            <span>{t("clientRouting.ruleValue")}</span>
+            <span>{t("clientRouting.ruleAction")}</span>
+            <span />
+          </div>
+        )}
+
+        <div className="divide-y divide-border/50">
+          {rules.fields.map((field, index) => (
+            <div
+              key={field.id}
+              className="grid grid-cols-1 items-center gap-2 px-3 py-2.5 transition-colors hover:bg-muted/20 md:grid-cols-[28px_150px_1fr_120px_96px]"
+            >
+              <span className="hidden text-center font-mono text-xs text-muted-foreground md:block">
+                {index + 1}
+              </span>
+
+              <Controller
+                control={form.control}
+                name={`mihomo.rules.${index}.type`}
+                render={({ field: typeField }) => (
+                  <FieldSelect
+                    value={typeField.value}
+                    onChange={typeField.onChange}
+                    triggerClassName="h-9 font-mono text-xs"
+                    options={RULE_TYPES.map((type) => ({
+                      value: type,
+                      label: t(`clientRouting.type.${type}`),
+                    }))}
+                  />
+                )}
               />
-            )}
-          />
-          <Input
-            className="w-full"
-            label={t("clientRouting.ruleValue")}
-            placeholder={t(
-              `clientRouting.rulePlaceholder.${form.watch(
-                `mihomo.rules.${index}.type`
-              )}`
-            )}
-            {...form.register(`mihomo.rules.${index}.value`)}
-          />
-          <Controller
-            control={form.control}
-            name={`mihomo.rules.${index}.action`}
-            render={({ field: actionField }) => (
-              <FieldSelect
-                label={t("clientRouting.ruleAction")}
-                value={actionField.value}
-                onChange={actionField.onChange}
-                options={RULE_ACTIONS.map((action) => ({
-                  value: action,
-                  label: t(`clientRouting.action.${action}`),
-                }))}
+
+              <UiInput
+                className="h-9 font-mono text-xs"
+                placeholder={t(
+                  `clientRouting.rulePlaceholder.${form.watch(
+                    `mihomo.rules.${index}.type`
+                  )}`
+                )}
+                {...form.register(`mihomo.rules.${index}.value`)}
               />
+
+              <Controller
+                control={form.control}
+                name={`mihomo.rules.${index}.action`}
+                render={({ field: actionField }) => (
+                  <FieldSelect
+                    value={actionField.value}
+                    onChange={actionField.onChange}
+                    triggerClassName="h-9 text-xs font-medium"
+                    options={RULE_ACTIONS.map((action) => ({
+                      value: action,
+                      label: t(`clientRouting.action.${action}`),
+                      dot: ACTION_STYLE[action].dot,
+                    }))}
+                  />
+                )}
+              />
+
+              <div className="flex items-center justify-end gap-1">
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <Button
+                      type="button"
+                      size="icon"
+                      variant="ghost"
+                      className="h-8 w-8"
+                      aria-label={t("clientRouting.up")}
+                      onClick={() => rules.move(index, index - 1)}
+                      disabled={index === 0}
+                    >
+                      <ArrowUpIcon className="h-3.5 w-3.5" />
+                    </Button>
+                  </TooltipTrigger>
+                  <TooltipContent>{t("clientRouting.up")}</TooltipContent>
+                </Tooltip>
+
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <Button
+                      type="button"
+                      size="icon"
+                      variant="ghost"
+                      className="h-8 w-8"
+                      aria-label={t("clientRouting.down")}
+                      onClick={() => rules.move(index, index + 1)}
+                      disabled={index === rules.fields.length - 1}
+                    >
+                      <ArrowDownIcon className="h-3.5 w-3.5" />
+                    </Button>
+                  </TooltipTrigger>
+                  <TooltipContent>{t("clientRouting.down")}</TooltipContent>
+                </Tooltip>
+
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <Button
+                      type="button"
+                      size="icon"
+                      variant="ghost"
+                      className="h-8 w-8 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+                      aria-label={t("clientRouting.delete")}
+                      onClick={() => rules.remove(index)}
+                    >
+                      <TrashIcon className="h-3.5 w-3.5" />
+                    </Button>
+                  </TooltipTrigger>
+                  <TooltipContent>{t("clientRouting.delete")}</TooltipContent>
+                </Tooltip>
+              </div>
+            </div>
+          ))}
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/60 bg-muted/25 px-3 py-2.5 text-xs">
+          <div className="flex items-center gap-2.5">
+            <span className="rounded bg-muted px-2 py-0.5 font-mono text-[11px] font-semibold text-muted-foreground">
+              MATCH
+            </span>
+            <span className="text-muted-foreground">
+              {t("clientRouting.defaultActionHint")}
+            </span>
+          </div>
+          <span
+            className={cn(
+              "inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-xs font-semibold",
+              matchStyle.badge
             )}
-          />
-          <div className="flex flex-row items-center gap-2">
+          >
+            <span className={cn("h-1.5 w-1.5 rounded-full", matchStyle.dot)} />
+            {t(`clientRouting.action.${defaultAction}`)}
+          </span>
+        </div>
+
+        {rules.fields.length >= 4 && (
+          <div className="border-t border-border/60 px-3 py-2">
             <Button
               type="button"
               size="sm"
-              variant="secondary"
-              onClick={() => rules.move(index, index - 1)}
-              disabled={index === 0}
+              variant="ghost"
+              className="gap-1.5 text-xs"
+              onClick={appendRule}
             >
-              {t("clientRouting.up")}
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              variant="secondary"
-              onClick={() => rules.move(index, index + 1)}
-              disabled={index === rules.fields.length - 1}
-            >
-              {t("clientRouting.down")}
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              variant="destructive"
-              onClick={() => rules.remove(index)}
-            >
-              {t("clientRouting.delete")}
+              <PlusIcon className="h-3.5 w-3.5" />
+              {t("clientRouting.add")}
             </Button>
           </div>
-        </div>
-      ))}
-      <Button
-        type="button"
-        className="self-start"
-        size="sm"
-        variant="secondary"
-        onClick={() =>
-          rules.append({ type: "domain_suffix", value: "", action: "direct" })
-        }
-      >
-        {t("clientRouting.add")}
-      </Button>
+        )}
+      </div>
     </div>
   );
 };
@@ -678,15 +956,35 @@ const UrlFields: FC<{
 }> = ({ form, geoipName, geositeName }) => {
   const { t } = useTranslation();
   return (
-    <div className="flex flex-col gap-4">
-      <Input
-        label={t("clientRouting.geoipUrl")}
-        {...form.register(geoipName)}
-      />
-      <Input
-        label={t("clientRouting.geositeUrl")}
-        {...form.register(geositeName)}
-      />
+    <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+      <div className="space-y-1.5">
+        <Label
+          htmlFor={geoipName}
+          className="block text-xs font-medium text-muted-foreground"
+        >
+          {t("clientRouting.geoipUrl")}
+        </Label>
+        <UiInput
+          id={geoipName}
+          className="h-9 font-mono text-xs"
+          placeholder="https://..."
+          {...form.register(geoipName)}
+        />
+      </div>
+      <div className="space-y-1.5">
+        <Label
+          htmlFor={geositeName}
+          className="block text-xs font-medium text-muted-foreground"
+        >
+          {t("clientRouting.geositeUrl")}
+        </Label>
+        <UiInput
+          id={geositeName}
+          className="h-9 font-mono text-xs"
+          placeholder="https://..."
+          {...form.register(geositeName)}
+        />
+      </div>
     </div>
   );
 };
@@ -697,20 +995,32 @@ const ListField: FC<{
   label: string;
   example: string;
   hint?: string;
-}> = ({ form, name, label, example, hint }) => {
+  count: number;
+}> = ({ form, name, label, example, hint, count }) => {
   const { t } = useTranslation();
   return (
-    <div className="mb-3">
-      <Textarea
+    <div className="space-y-1.5">
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-1.5">
+          <Label
+            htmlFor={name}
+            className="text-xs font-medium text-muted-foreground"
+          >
+            {label}
+          </Label>
+          {hint && <InfoTip text={`${t("clientRouting.onePerLine")} ${hint}`} />}
+        </div>
+        <span className="font-mono text-[11px] tabular-nums text-muted-foreground/70">
+          {count}
+        </span>
+      </div>
+      <UiTextarea
+        id={name}
         rows={4}
-        label={label}
+        className="resize-y font-mono text-xs leading-relaxed"
         placeholder={example}
         {...form.register(name)}
       />
-      <p className="mt-1 text-sm text-muted-foreground">
-        {t("clientRouting.onePerLine")} {example}
-        {hint ? ` ${hint}` : ""}
-      </p>
     </div>
   );
 };

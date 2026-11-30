@@ -1,9 +1,19 @@
-import { FC, useState } from "react";
-import { useQuery } from "react-query";
-import { useTranslation } from "react-i18next";
-import { toast } from "sonner";
-import { fetch } from "service/http";
-import { HwidDevice } from "types/User";
+import {
+  ArrowPathIcon,
+  DevicePhoneMobileIcon,
+  PlusIcon,
+  TrashIcon,
+} from "@heroicons/react/24/outline";
+import { Input } from "components/Input";
+import {
+  AlertDialog,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "components/ui/alert-dialog";
+import { Badge } from "components/ui/badge";
 import { Button } from "components/ui/button";
 import {
   Table,
@@ -14,21 +24,27 @@ import {
   TableRow,
 } from "components/ui/table";
 import {
-  AlertDialog,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "components/ui/alert-dialog";
-import { Input } from "components/Input";
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "components/ui/tooltip";
+import { cn } from "lib/utils";
+import { FC, useState } from "react";
+import { useTranslation } from "react-i18next";
+import { useQuery } from "react-query";
+import { fetch } from "service/http";
+import { toast } from "sonner";
+import { HwidDevice } from "types/User";
 
 function deviceUsage(
   count?: number | null,
   limit?: number | string | null
 ): string {
   const used = count ?? 0;
-  const value = limit === "" || limit === null || limit === undefined ? null : Number(limit);
+  const value =
+    limit === "" || limit === null || limit === undefined
+      ? null
+      : Number(limit);
   const cap = Number.isInteger(value) && (value ?? -1) >= 0 ? value : null;
   if (cap === 0) return `${used}/∞`;
   if (cap === null) return String(used);
@@ -40,6 +56,7 @@ type HwidDevicesProps = {
   disabled?: boolean;
   limit?: number | string | null;
 };
+
 const emptyDevice = {
   hwid: "",
   platform: "",
@@ -67,6 +84,7 @@ export const HwidDevices: FC<HwidDevicesProps> = ({
   const devices = data?.devices || [];
   const locked = busy || disabled;
   const validHwid = /^[a-zA-Z0-9=-]{10,64}$/.test(draft.hwid.trim());
+
   const date = (value?: string | null) => {
     if (!value) return "—";
     const parsed = new Date(
@@ -76,11 +94,13 @@ export const HwidDevices: FC<HwidDevicesProps> = ({
       ? "—"
       : parsed.toLocaleString(i18n.language);
   };
+
   const notify = (key: string, status: "success" | "error") => {
     const message = t(`userDialog.${key}`);
     if (status === "success") toast.success(message, { duration: 3000 });
     else toast.error(message, { duration: 3000 });
   };
+
   const add = async () => {
     setSubmitted(true);
     if (!validHwid || locked) return;
@@ -103,15 +123,22 @@ export const HwidDevices: FC<HwidDevicesProps> = ({
     } catch (error: unknown) {
       const record = error && typeof error === "object" ? error : undefined;
       const response =
-        record && "response" in record && record.response && typeof record.response === "object"
+        record &&
+        "response" in record &&
+        record.response &&
+        typeof record.response === "object"
           ? record.response
           : undefined;
       const status =
         record && "status" in record && typeof record.status === "number"
           ? record.status
-          : record && "statusCode" in record && typeof record.statusCode === "number"
+          : record &&
+              "statusCode" in record &&
+              typeof record.statusCode === "number"
             ? record.statusCode
-            : response && "status" in response && typeof response.status === "number"
+            : response &&
+                "status" in response &&
+                typeof response.status === "number"
               ? response.status
               : undefined;
       notify(status === 409 ? "hwidDuplicate" : "hwidAddError", "error");
@@ -119,6 +146,7 @@ export const HwidDevices: FC<HwidDevicesProps> = ({
       setBusy(false);
     }
   };
+
   const remove = async () => {
     if (!target || locked) return;
     setBusy(true);
@@ -141,124 +169,82 @@ export const HwidDevices: FC<HwidDevicesProps> = ({
   };
 
   return (
-    <div className="mt-2 flex w-full flex-col gap-3 border-t pt-4">
-      <div className="flex flex-row flex-wrap items-center justify-between gap-2">
-        <p className="text-sm font-semibold">
-          {t("userDialog.hwidDevices")} ({deviceUsage(data?.total, limit)})
-        </p>
-        <Button
-          type="button"
-          size="sm"
-          variant="outline"
-          disabled={locked || isFetching}
-          onClick={() => refetch()}
-        >
-          {isFetching && (
-            <svg className="h-3 w-3 animate-spin" viewBox="0 0 24 24" aria-hidden>
-              <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" fill="none" />
-              <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z" />
-            </svg>
-          )}
-          {t("userDialog.hwidRefresh")}
-        </Button>
-      </div>
-      <p className="text-xs text-muted-foreground">
-        {t("userDialog.hwidImmediateHelp")}
-      </p>
-      {isError && (
-        <div className="rounded-md border border-destructive/50 bg-destructive/10 px-3 py-2 text-sm text-destructive">
-          {t("userDialog.hwidLoadError")}
-        </div>
-      )}
-      {isLoading ? (
-        <svg className="h-4 w-4 animate-spin" viewBox="0 0 24 24" aria-hidden>
-          <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" fill="none" />
-          <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z" />
-        </svg>
-      ) : !isError && devices.length === 0 ? (
-        <p className="text-sm text-muted-foreground">
-          {t("userDialog.hwidNoDevices")}
-        </p>
-      ) : (
-        devices.length > 0 && (
-          <div className="max-h-[280px] overflow-auto rounded-xl border border-border/80 bg-muted/20">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>{t("userDialog.hwid")}</TableHead>
-                  <TableHead>{t("userDialog.hwidPlatform")}</TableHead>
-                  <TableHead>{t("userDialog.hwidLastSeen")}</TableHead>
-                  <TableHead>
-                    <span className="sr-only">{t("delete")}</span>
-                  </TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {devices.map((device) => (
-                  <TableRow key={device.hwid}>
-                    <TableCell>
-                      <p className="max-w-[180px] select-all break-all font-mono text-xs">
-                        {device.hwid}
-                      </p>
-                      <p className="text-xs text-muted-foreground">
-                        {device.request_ip || "—"}
-                      </p>
-                    </TableCell>
-                    <TableCell className="text-xs">
-                      <p>
-                        {[device.platform, device.os_version]
-                          .filter(Boolean)
-                          .join(" ") || "—"}
-                      </p>
-                      <p className="text-muted-foreground">{device.device_model || "—"}</p>
-                    </TableCell>
-                    <TableCell className="whitespace-nowrap text-xs">
-                      {date(device.updated_at)}
-                    </TableCell>
-                    <TableCell>
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="ghost"
-                        className="text-destructive"
-                        disabled={locked}
-                        onClick={() => setTarget(device)}
-                      >
-                        {t("delete")}
-                      </Button>
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
+    <div className="flex w-full flex-col gap-3.5 pb-1">
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border/80 bg-card/50 p-3.5">
+        <div className="space-y-0.5">
+          <div className="flex items-center gap-2">
+            <p className="text-sm font-semibold">
+              {t("userDialog.hwidDevices")}
+            </p>
+            <Badge
+              variant="secondary"
+              className="font-mono text-[11px] tabular-nums"
+            >
+              {deviceUsage(data?.total, limit)}
+            </Badge>
           </div>
-        )
-      )}
-      <div className="flex flex-row flex-wrap items-center justify-between gap-2">
-        <Button
-          type="button"
-          size="sm"
-          disabled={locked || adding}
-          onClick={() => setAdding(true)}
-        >
-          {t("userDialog.hwidAdd")}
-        </Button>
-        {devices.length > 0 && (
+          <p className="text-xs text-muted-foreground">
+            {t("userDialog.hwidImmediateHelp")}
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-1.5">
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                type="button"
+                size="icon"
+                variant="outline"
+                className="h-8 w-8"
+                aria-label={t("userDialog.hwidRefresh")}
+                disabled={locked || isFetching}
+                onClick={() => refetch()}
+              >
+                <ArrowPathIcon
+                  className={cn("h-4 w-4", isFetching && "animate-spin")}
+                />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent>{t("userDialog.hwidRefresh")}</TooltipContent>
+          </Tooltip>
+
           <Button
             type="button"
             size="sm"
-            variant="outline"
-            className="border-destructive text-destructive"
-            disabled={locked}
-            onClick={() => setTarget("all")}
+            variant="secondary"
+            className="h-8 gap-1.5 text-xs"
+            disabled={locked || adding}
+            onClick={() => setAdding(true)}
           >
-            {t("userDialog.hwidDeleteAll")}
+            <PlusIcon className="h-3.5 w-3.5" />
+            {t("userDialog.hwidAdd")}
           </Button>
-        )}
+
+          {devices.length > 0 && (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="h-8 gap-1.5 border-destructive/40 text-xs text-destructive hover:bg-destructive/10 hover:text-destructive"
+              disabled={locked}
+              onClick={() => setTarget("all")}
+            >
+              <TrashIcon className="h-3.5 w-3.5" />
+              {t("userDialog.hwidDeleteAll")}
+            </Button>
+          )}
+        </div>
       </div>
+
+      {isError && (
+        <div className="rounded-xl border border-destructive/40 bg-destructive/10 px-3.5 py-2.5 text-xs text-destructive">
+          {t("userDialog.hwidLoadError")}
+        </div>
+      )}
+
       {adding && (
         <div
-          className="flex flex-col gap-3 rounded-md border p-3"
+          className="flex flex-col gap-3 rounded-xl border border-border/80 bg-muted/25 p-4"
           onKeyDown={(event) => {
             if (event.key === "Enter") {
               event.preventDefault();
@@ -269,21 +255,25 @@ export const HwidDevices: FC<HwidDevicesProps> = ({
         >
           <Input
             id="hwid-new-id"
+            className="h-9 font-mono text-xs"
             label={t("userDialog.hwid")}
             value={draft.hwid}
             maxLength={64}
             disabled={locked}
-            error={submitted && !validHwid ? t("userDialog.hwidInvalid") : undefined}
+            error={
+              submitted && !validHwid ? t("userDialog.hwidInvalid") : undefined
+            }
             onChange={(event) =>
               setDraft({ ...draft, hwid: event.target.value })
             }
           />
-          <div className="grid grid-cols-1 gap-2 md:grid-cols-3">
+          <div className="grid grid-cols-1 gap-2.5 md:grid-cols-3">
             {(["platform", "os_version", "device_model"] as const).map(
               (key) => (
                 <Input
                   key={key}
                   id={`hwid-new-${key}`}
+                  className="h-9 text-xs"
                   label={t(
                     `userDialog.${
                       {
@@ -303,40 +293,159 @@ export const HwidDevices: FC<HwidDevicesProps> = ({
               )
             )}
           </div>
-          <p className="text-xs text-muted-foreground">
-            {t("userDialog.hwidManualHelp")}
-          </p>
-          <div className="flex flex-row items-center justify-end gap-2">
-            <Button
-              type="button"
-              size="sm"
-              variant="ghost"
-              disabled={locked}
-              onClick={() => {
-                setAdding(false);
-                setDraft(emptyDevice);
-                setSubmitted(false);
-              }}
-            >
-              {t("cancel")}
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              disabled={disabled || busy}
-              onClick={add}
-            >
-              {busy && (
-                <svg className="h-3 w-3 animate-spin" viewBox="0 0 24 24" aria-hidden>
-                  <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" fill="none" />
-                  <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z" />
-                </svg>
-              )}
-              {t("userDialog.hwidAdd")}
-            </Button>
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+            <p className="text-xs text-muted-foreground">
+              {t("userDialog.hwidManualHelp")}
+            </p>
+            <div className="flex items-center gap-2">
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                disabled={locked}
+                onClick={() => {
+                  setAdding(false);
+                  setDraft(emptyDevice);
+                  setSubmitted(false);
+                }}
+              >
+                {t("cancel")}
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                disabled={disabled || busy}
+                onClick={add}
+              >
+                {busy && (
+                  <svg
+                    className="h-3 w-3 animate-spin"
+                    viewBox="0 0 24 24"
+                    aria-hidden
+                  >
+                    <circle
+                      className="opacity-25"
+                      cx="12"
+                      cy="12"
+                      r="10"
+                      stroke="currentColor"
+                      strokeWidth="4"
+                      fill="none"
+                    />
+                    <path
+                      className="opacity-75"
+                      fill="currentColor"
+                      d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z"
+                    />
+                  </svg>
+                )}
+                {t("userDialog.hwidAdd")}
+              </Button>
+            </div>
           </div>
         </div>
       )}
+
+      {isLoading ? (
+        <div className="flex items-center justify-center py-10 text-muted-foreground">
+          <svg
+            className="h-5 w-5 animate-spin"
+            viewBox="0 0 24 24"
+            aria-hidden
+          >
+            <circle
+              className="opacity-25"
+              cx="12"
+              cy="12"
+              r="10"
+              stroke="currentColor"
+              strokeWidth="4"
+              fill="none"
+            />
+            <path
+              className="opacity-75"
+              fill="currentColor"
+              d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z"
+            />
+          </svg>
+        </div>
+      ) : !isError && devices.length === 0 ? (
+        <div className="flex flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-border/80 bg-muted/15 py-10 text-center">
+          <DevicePhoneMobileIcon className="h-8 w-8 text-muted-foreground/50" />
+          <p className="text-sm text-muted-foreground">
+            {t("userDialog.hwidNoDevices")}
+          </p>
+        </div>
+      ) : (
+        devices.length > 0 && (
+          <div className="max-h-[340px] overflow-auto rounded-xl border border-border/80 bg-card/50">
+            <Table>
+              <TableHeader>
+                <TableRow className="bg-muted/35 hover:bg-muted/35">
+                  <TableHead className="text-xs">
+                    {t("userDialog.hwid")}
+                  </TableHead>
+                  <TableHead className="text-xs">
+                    {t("userDialog.hwidPlatform")}
+                  </TableHead>
+                  <TableHead className="text-xs">
+                    {t("userDialog.hwidLastSeen")}
+                  </TableHead>
+                  <TableHead className="w-12 text-right">
+                    <span className="sr-only">{t("delete")}</span>
+                  </TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {devices.map((device) => (
+                  <TableRow key={device.hwid}>
+                    <TableCell>
+                      <p className="max-w-[220px] select-all break-all font-mono text-xs">
+                        {device.hwid}
+                      </p>
+                      <p className="mt-0.5 font-mono text-[11px] text-muted-foreground">
+                        {device.request_ip || "—"}
+                      </p>
+                    </TableCell>
+                    <TableCell className="text-xs">
+                      <p className="font-medium">
+                        {[device.platform, device.os_version]
+                          .filter(Boolean)
+                          .join(" ") || "—"}
+                      </p>
+                      <p className="text-muted-foreground">
+                        {device.device_model || "—"}
+                      </p>
+                    </TableCell>
+                    <TableCell className="whitespace-nowrap font-mono text-xs text-muted-foreground">
+                      {date(device.updated_at)}
+                    </TableCell>
+                    <TableCell className="text-right">
+                      <Tooltip>
+                        <TooltipTrigger asChild>
+                          <Button
+                            type="button"
+                            size="icon"
+                            variant="ghost"
+                            className="h-8 w-8 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+                            aria-label={t("delete")}
+                            disabled={locked}
+                            onClick={() => setTarget(device)}
+                          >
+                            <TrashIcon className="h-4 w-4" />
+                          </Button>
+                        </TooltipTrigger>
+                        <TooltipContent>{t("delete")}</TooltipContent>
+                      </Tooltip>
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </div>
+        )
+      )}
+
       <AlertDialog
         open={target !== null}
         onOpenChange={(open) => {
@@ -357,9 +466,13 @@ export const HwidDevices: FC<HwidDevicesProps> = ({
             </AlertDialogDescription>
           </AlertDialogHeader>
           {target && target !== "all" && (
-            <p className="break-all font-mono text-sm">{target.hwid}</p>
+            <p className="rounded-lg bg-muted/50 px-3 py-2 break-all font-mono text-xs">
+              {target.hwid}
+            </p>
           )}
-          <p className="text-sm">{t("userDialog.hwidDeleteHelp")}</p>
+          <p className="text-sm text-muted-foreground">
+            {t("userDialog.hwidDeleteHelp")}
+          </p>
           <AlertDialogFooter>
             <Button
               type="button"
@@ -376,9 +489,25 @@ export const HwidDevices: FC<HwidDevicesProps> = ({
               onClick={remove}
             >
               {busy && (
-                <svg className="h-3 w-3 animate-spin" viewBox="0 0 24 24" aria-hidden>
-                  <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" fill="none" />
-                  <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z" />
+                <svg
+                  className="h-3 w-3 animate-spin"
+                  viewBox="0 0 24 24"
+                  aria-hidden
+                >
+                  <circle
+                    className="opacity-25"
+                    cx="12"
+                    cy="12"
+                    r="10"
+                    stroke="currentColor"
+                    strokeWidth="4"
+                    fill="none"
+                  />
+                  <path
+                    className="opacity-75"
+                    fill="currentColor"
+                    d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z"
+                  />
                 </svg>
               )}
               {t("delete")}

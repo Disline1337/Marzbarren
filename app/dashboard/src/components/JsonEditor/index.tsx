@@ -8,7 +8,7 @@ import {
 import { monaco, XRAY_CONFIG_URI } from "./monaco";
 import "./styles.css";
 
-export type JsonEditorHandle = { format: () => Promise<void> };
+export type JsonEditorHandle = { format: () => Promise<void>; layout: () => void };
 export type JSONEditorProps = {
   value: string;
   onChange: (value: string) => void;
@@ -31,6 +31,9 @@ export const JsonEditor = forwardRef<JsonEditorHandle, JSONEditorProps>(
         await editorRef.current
           ?.getAction("editor.action.formatDocument")
           ?.run();
+      },
+      layout: () => {
+        editorRef.current?.layout();
       },
     }));
 
@@ -129,7 +132,7 @@ export const JsonEditor = forwardRef<JsonEditorHandle, JSONEditorProps>(
     }, [colorMode]);
 
     return (
-      <div className="h-full min-h-[300px] rounded-[5px] border border-gray-300 dark:border-gray-500">
+      <div className="h-full min-h-[300px]">
         <div className="h-full min-h-[300px]" ref={containerRef} />
       </div>
     );
