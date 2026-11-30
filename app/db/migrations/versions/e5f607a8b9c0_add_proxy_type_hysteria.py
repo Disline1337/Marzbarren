@@ -19,7 +19,7 @@ depends_on = None
 def upgrade() -> None:
     if op.get_bind().dialect.name == "mysql":
         op.execute(
-            "ALTER TABLE proxies MODIFY type ENUM('vmess','vless','trojan','shadowsocks','hysteria') NOT NULL"
+            "ALTER TABLE proxies MODIFY type ENUM('VMess','VLESS','Trojan','Shadowsocks','Hysteria') NOT NULL"
         )
 
 
@@ -27,9 +27,9 @@ def downgrade() -> None:
     bind = op.get_bind()
     if bind.dialect.name != "mysql":
         return
-    count = bind.execute(sa.text("SELECT COUNT(*) FROM proxies WHERE type = 'hysteria'")).scalar()
+    count = bind.execute(sa.text("SELECT COUNT(*) FROM proxies WHERE LOWER(type) = 'hysteria'")).scalar()
     if count:
         raise RuntimeError("cannot drop hysteria proxy type while rows exist")
     op.execute(
-        "ALTER TABLE proxies MODIFY type ENUM('vmess','vless','trojan','shadowsocks') NOT NULL"
+        "ALTER TABLE proxies MODIFY type ENUM('VMess','VLESS','Trojan','Shadowsocks') NOT NULL"
     )

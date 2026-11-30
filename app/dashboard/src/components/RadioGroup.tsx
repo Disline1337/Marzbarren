@@ -41,9 +41,9 @@ const InboundCard: FC<{
   return (
     <label
       className={cn(
-        "flex cursor-pointer items-center justify-between gap-2 overflow-hidden rounded-sm border border-gray-200 px-3 py-2 text-sm font-medium capitalize dark:border-gray-600",
+        "flex cursor-pointer items-center justify-between gap-2 overflow-hidden rounded-lg border border-border/80 bg-card/60 px-3 py-2 text-sm font-medium capitalize transition-colors hover:bg-accent/50",
         checked &&
-          "border-transparent bg-gray-50 font-medium ring-2 ring-primary dark:bg-[#222C3B]"
+          "border-primary/40 bg-primary/5 font-medium ring-1 ring-primary/40"
       )}
     >
       <span className="flex min-w-0 flex-1 items-center gap-2">
@@ -55,11 +55,11 @@ const InboundCard: FC<{
         />
         <span
           className={cn(
-            "truncate text-xs uppercase text-gray-700 dark:text-gray-300",
-            checked ? "opacity-100" : "opacity-80"
+            "truncate text-xs uppercase text-foreground",
+            checked ? "opacity-100" : "opacity-75"
           )}
         >
-          {inbound.tag} <span>({inbound.network})</span>
+          {inbound.tag} <span className="text-muted-foreground">({inbound.network})</span>
         </span>
       </span>
       {inbound.tls && inbound.tls != "none" && (
@@ -156,19 +156,19 @@ const RadioCard: FC<{
       value={title}
       disabled={!protocolHasInbound}
       className={cn(
-        "overflow-hidden rounded-md border border-gray-200 dark:border-gray-600",
-        shouldBeDisabled ? "bg-gray-100 dark:bg-[#364154]" : "bg-transparent",
+        "overflow-hidden rounded-xl border border-border/80 transition-all",
+        shouldBeDisabled ? "bg-muted/40 opacity-60" : "bg-card",
         isSelected &&
-          "border-transparent bg-gray-50 ring-2 ring-primary dark:bg-[#222C3B]"
+          "border-primary/50 bg-primary/[0.04] ring-1 ring-primary/40"
       )}
     >
       <div className="relative flex items-start">
         {isPartialSelected && (
-          <span className="absolute -right-1 -top-1 z-10 h-2 w-2 rounded-full bg-yellow-500" />
+          <span className="absolute right-2 top-2 z-10 h-2 w-2 rounded-full bg-amber-500" />
         )}
         <label
           className={cn(
-            "relative min-w-0 flex-1 px-3 py-2 capitalize",
+            "relative min-w-0 flex-1 px-3.5 py-2.5 capitalize",
             shouldBeDisabled ? "pointer-events-none cursor-not-allowed" : "cursor-pointer"
           )}
         >
@@ -185,20 +185,20 @@ const RadioCard: FC<{
             className={cn(
               "text-sm",
               shouldBeDisabled
-                ? "text-gray-400 dark:text-gray-500"
-                : "text-gray-700 dark:text-gray-200",
-              isSelected ? "font-medium opacity-100" : "opacity-80"
+                ? "text-muted-foreground/70"
+                : "text-foreground",
+              isSelected ? "font-semibold" : "font-medium opacity-85"
             )}
           >
             {title}
           </p>
           <p
             className={cn(
-              "text-xs font-medium",
+              "mt-0.5 text-xs",
               shouldBeDisabled
-                ? "text-gray-400 dark:text-gray-500"
-                : "text-gray-600 dark:text-gray-400",
-              isSelected ? "opacity-100" : "opacity-80"
+                ? "text-muted-foreground/60"
+                : "text-muted-foreground",
+              isSelected ? "opacity-100" : "opacity-85"
             )}
           >
             {description}
@@ -208,7 +208,7 @@ const RadioCard: FC<{
           <AccordionTrigger
             className="mt-1 mr-1 h-auto w-auto shrink-0 flex-none p-0 hover:no-underline [&>svg:last-child]:hidden"
           >
-            <span className="inline-flex h-9 w-9 items-center justify-center rounded-md hover:bg-black/5 dark:hover:bg-white/10">
+            <span className="inline-flex h-9 w-9 items-center justify-center rounded-lg transition-colors hover:bg-accent">
               <EllipsisVerticalIcon className="h-5 w-5 stroke-2 text-primary" />
             </span>
           </AccordionTrigger>
@@ -216,11 +216,10 @@ const RadioCard: FC<{
       </div>
       <AccordionContent
         className={cn(
-          "rounded-b-md px-2 pb-3 pt-0",
-          isSelected && "dark:bg-[#222C3B]"
+          "rounded-b-xl px-2.5 pb-3 pt-0"
         )}
       >
-        <div className="flex w-full flex-col gap-2 rounded-md border px-3 pb-3 pt-1.5 dark:bg-gray-700">
+        <div className="flex w-full flex-col gap-2.5 rounded-lg border border-border/80 bg-muted/40 p-3">
           <div className="flex w-full flex-col items-start gap-1">
             <p className="text-sm">{t("inbound")}</p>
             <div className="flex w-full flex-col gap-2">

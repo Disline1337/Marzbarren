@@ -23,11 +23,15 @@ export const Dashboard: FC = () => {
     fetchInbounds();
   }, []);
   return (
-    <div className="flex min-h-screen flex-col justify-between gap-4 p-6">
-      <div className="w-full">
+    <div className="relative flex min-h-screen flex-col justify-between">
+      <div
+        aria-hidden
+        className="pointer-events-none fixed inset-x-0 top-0 -z-10 h-[340px] bg-[radial-gradient(ellipse_at_top,hsl(var(--primary)/0.08),transparent_70%)] dark:bg-[radial-gradient(ellipse_at_top,hsl(var(--primary)/0.12),transparent_70%)]"
+      />
+      <div className="mx-auto w-full max-w-[1380px] flex-1 px-4 pb-6 pt-5 sm:px-6 lg:px-8">
         <Header />
-        <Statistics className="mt-4" />
-        <Filters />
+        <Statistics className="mt-6" />
+        <Filters className="mt-5" />
         <UsersTable />
         <UserDialog />
         <DeleteUserModal />
@@ -41,7 +45,9 @@ export const Dashboard: FC = () => {
         <CoreSettingsModal />
         <ClientRoutingDialog />
       </div>
-      <Footer />
+      <div className="mx-auto w-full max-w-[1380px] px-4 pb-6 sm:px-6 lg:px-8">
+        <Footer />
+      </div>
     </div>
   );
 };

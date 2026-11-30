@@ -188,6 +188,101 @@ class SubscriptionTests(unittest.TestCase):
             finally:
                 os.unlink(path)
 
+    def test_finalmask_udp_idle_alpn_and_hy2_uri_projection(self):
+        from urllib.parse import parse_qs, urlparse
+
+        from app.subscription.share import _project_host
+        from app.subscription.v2ray import V2rayJsonConfig, V2rayShareLink
+
+        inbound = hysteria_inbound()
+        inbound["streamSettings"]["tlsSettings"]["alpn"] = ["h3"]
+        inbound["streamSettings"]["hysteriaSettings"]["udpIdleTimeout"] = 45
+        inbound["streamSettings"]["finalmask"] = {
+            "udp": [
+                {"type": "filter", "settings": {"allowedSourceIPs": ["10.0.0.0/8"]}},
+                {"type": "salamander", "settings": {"password": "obfs-secret"}},
+            ],
+            "quicParams": {
+                "congestion": "bbr",
+                "udpHop": {"ports": "20000-30000", "interval": 30},
+            },
+        }
+
+        loaded = xray_config.XRayConfig(minimal_config([inbound]), api_port=18094)
+        resolved = loaded.inbounds_by_tag["hy2"]
+        self.assertEqual(resolved["alpn"], "h3")
+        self.assertEqual(resolved["udp_idle_timeout"], 45)
+        self.assertEqual(
+            resolved["finalmask"]["udp"],
+            [{"type": "salamander", "settings": {"password": "obfs-secret"}}],
+        )
+
+        projected = _project_host(resolved, cache_host(address=["2001:db8::1"]), {})
+        self.assertEqual(projected["alpn"], "h3")
+        self.assertEqual(projected["udp_idle_timeout"], 45)
+        address = projected.pop("address")
+        settings = {"auth": "s3cret-auth"}
+
+        share = V2rayShareLink()
+        share.add(remark="node", address=address, inbound=dict(projected), settings=settings)
+        parsed = urlparse(share.links[0])
+        query = parse_qs(parsed.query)
+        self.assertEqual(parsed.scheme, "hy2")
+        self.assertEqual(parsed.hostname, "2001:db8::1")
+        self.assertEqual(parsed.port, 11451)
+        self.assertEqual(query["alpn"], ["h3"])
+        self.assertEqual(query["obfs"], ["salamander"])
+        self.assertEqual(query["obfs-password"], ["obfs-secret"])
+        self.assertEqual(query["mport"], ["20000-30000"])
+
+        native = V2rayJsonConfig()
+        native.add(remark="node", address=address, inbound=dict(projected), settings=settings)
+        outbound = json.loads(native.render())[0]["outbounds"][0]
+        self.assertEqual(outbound["streamSettings"]["tlsSettings"]["alpn"], ["h3"])
+        self.assertEqual(outbound["streamSettings"]["hysteriaSettings"]["udpIdleTimeout"], 45)
+        self.assertEqual(
+            outbound["streamSettings"]["finalmask"],
+            {
+                "udp": [{"type": "salamander", "settings": {"password": "obfs-secret"}}],
+                "quicParams": {
+                    "congestion": "bbr",
+                    "udpHop": {"ports": "20000-30000", "interval": 30},
+                },
+            },
+        )
+
+        # Host finalmask={} clears finalmask; host alpn overrides inbound alpn
+        cleared = _project_host(resolved, cache_host(alpn="h2", finalmask={}), {})
+        self.assertEqual(cleared["alpn"], "h2")
+        cleared_addr = cleared.pop("address")
+        cleared_json = V2rayJsonConfig()
+        cleared_json.add(remark="node", address=cleared_addr, inbound=dict(cleared), settings=settings)
+        cleared_out = json.loads(cleared_json.render())[0]["outbounds"][0]
+        self.assertEqual(cleared_out["streamSettings"]["tlsSettings"]["alpn"], ["h2"])
+        self.assertNotIn("finalmask", cleared_out["streamSettings"])
+
+        # Gecko packetSize stays in v2ray-json finalmask but is not downgraded to plain hy2:// obfs
+        gecko = _project_host(
+            resolved,
+            cache_host(
+                finalmask={
+                    "udp": [{"type": "salamander", "settings": {"password": "obfs-secret", "packetSize": "100-200"}}],
+                }
+            ),
+            {},
+        )
+        gecko_addr = gecko.pop("address")
+        gecko_link = V2rayShareLink()
+        gecko_link.add(remark="node", address=gecko_addr, inbound=dict(gecko), settings=settings)
+        self.assertNotIn("obfs=", gecko_link.links[0])
+        gecko_json = V2rayJsonConfig()
+        gecko_json.add(remark="node", address=gecko_addr, inbound=dict(gecko), settings=settings)
+        gecko_out = json.loads(gecko_json.render())[0]["outbounds"][0]
+        self.assertEqual(
+            gecko_out["streamSettings"]["finalmask"]["udp"][0]["settings"]["packetSize"],
+            "100-200",
+        )
+
 
 class OperationsTests(unittest.TestCase):
     def setUp(self):
@@ -197,9 +292,16 @@ class OperationsTests(unittest.TestCase):
         self.addCleanup(self.engine.dispose)
         self.addCleanup(self.db.close)
 
-    def test_add_user_restarts_without_grpc(self):
+    def _load_operations(self):
         import sys
         import types
+
+        node_mod = types.ModuleType("app.xray.node")
+        node_mod.XRayNode = object
+        sys.modules["app.xray.node"] = node_mod
+        return load_file("tests.hysteria_operations", "app/xray/operations.py")
+
+    def test_add_user_restarts_without_grpc(self):
         from app.db.models import Proxy, User
 
         loaded = xray_config.XRayConfig(minimal_config([hysteria_inbound()]), api_port=18093)
@@ -208,10 +310,7 @@ class OperationsTests(unittest.TestCase):
         self.db.commit()
         self.db.refresh(user)
 
-        node_mod = types.ModuleType("app.xray.node")
-        node_mod.XRayNode = object
-        sys.modules["app.xray.node"] = node_mod
-        operations = load_file("tests.hysteria_operations", "app/xray/operations.py")
+        operations = self._load_operations()
 
         grpc_calls = []
 
@@ -244,6 +343,170 @@ class OperationsTests(unittest.TestCase):
         raw = next(item for item in restarted[0]["inbounds"] if item.get("tag") == "hy2")
         email = f"{user.id}.alice"
         self.assertTrue(any(item.get("email") == email for item in raw["settings"]["users"]))
+
+    def test_update_user_removing_hysteria_restarts_core(self):
+        from app.db.models import Proxy, User
+
+        loaded = xray_config.XRayConfig(minimal_config([hysteria_inbound()]), api_port=18095)
+        user = User(username="bob", status=UserStatus.active)
+        proxy = Proxy(user=user, type=ProxyTypes.Hysteria, settings={"auth": "bob-auth"})
+        self.db.add(proxy)
+        self.db.commit()
+        self.db.refresh(user)
+
+        @contextmanager
+        def use_test_db():
+            yield self.db
+
+        with patch.object(xray_config, "GetDB", use_test_db):
+            initial = loaded.include_db_users()
+        self.assertIn(f"{user.id}.bob", loaded._last_hysteria_emails)
+        initial_hy2 = next(item for item in initial["inbounds"] if item.get("tag") == "hy2")
+        self.assertEqual(len(initial_hy2["settings"]["users"]), 1)
+
+        # Remove hysteria proxy from user
+        self.db.delete(proxy)
+        self.db.commit()
+
+        operations = self._load_operations()
+        restarted = []
+        xray.config = loaded
+        xray.api = object()
+        xray.nodes = {}
+        xray.core = SimpleNamespace(restart=lambda config: restarted.append(config))
+
+        fake_user = SimpleNamespace(inbounds={}, proxies={})
+        with patch.object(operations.UserResponse, "model_validate", return_value=fake_user), \
+                patch.object(xray_config, "GetDB", use_test_db):
+            operations.update_user(SimpleNamespace(id=user.id, username="bob"))
+
+        self.assertEqual(len(restarted), 1)
+        raw = next(item for item in restarted[0]["inbounds"] if item.get("tag") == "hy2")
+        self.assertEqual(raw["settings"]["users"], [])
+        self.assertNotIn(f"{user.id}.bob", loaded._last_hysteria_emails)
+
+        # Updating a non-hysteria user afterwards must not restart the core
+        restarted.clear()
+        with patch.object(operations.UserResponse, "model_validate", return_value=fake_user), \
+                patch.object(xray_config, "GetDB", use_test_db):
+            operations.update_user(SimpleNamespace(id=user.id, username="bob"))
+        self.assertEqual(restarted, [])
+
+    def test_remove_user_detached_after_delete_restarts_core(self):
+        from app.db.models import Proxy, User
+
+        loaded = xray_config.XRayConfig(minimal_config([hysteria_inbound()]), api_port=18096)
+        session = Session(self.engine)
+        user = User(username="carol", status=UserStatus.active)
+        session.add(Proxy(user=user, type=ProxyTypes.Hysteria, settings={"auth": "carol-auth"}))
+        session.commit()
+        user_id = user.id
+
+        @contextmanager
+        def use_test_db():
+            s = Session(self.engine)
+            try:
+                yield s
+            finally:
+                s.close()
+
+        with patch.object(xray_config, "GetDB", use_test_db):
+            loaded.include_db_users()
+
+        # Delete user and close session before background task runs (detached ORM instance)
+        session.delete(user)
+        session.commit()
+        session.close()
+
+        operations = self._load_operations()
+        restarted = []
+        xray.config = loaded
+        xray.api = object()
+        xray.nodes = {}
+        xray.core = SimpleNamespace(restart=lambda config: restarted.append(config))
+
+        with patch.object(xray_config, "GetDB", use_test_db):
+            operations.remove_user(user)
+
+        self.assertEqual(len(restarted), 1)
+        raw = next(item for item in restarted[0]["inbounds"] if item.get("tag") == "hy2")
+        self.assertEqual(raw["settings"]["users"], [])
+        self.assertNotIn(f"{user_id}.carol", loaded._last_hysteria_emails)
+
+    def test_review_users_commits_expired_status_before_hysteria_reload(self):
+        from datetime import datetime
+        from app.db.models import Proxy, User
+
+        loaded = xray_config.XRayConfig(minimal_config([hysteria_inbound()]), api_port=18097)
+        user = User(
+            username="dave",
+            status=UserStatus.active,
+            expire=int(datetime.utcnow().timestamp()) - 60,
+        )
+        self.db.add(Proxy(user=user, type=ProxyTypes.Hysteria, settings={"auth": "dave-auth"}))
+        self.db.commit()
+        self.db.refresh(user)
+
+        @contextmanager
+        def use_fresh_db():
+            s = Session(self.engine)
+            try:
+                yield s
+            finally:
+                s.close()
+
+        with patch.object(xray_config, "GetDB", use_fresh_db):
+            loaded.include_db_users()
+
+        operations = self._load_operations()
+        restarted = []
+        xray.config = loaded
+        xray.api = object()
+        xray.nodes = {}
+        xray.core = SimpleNamespace(restart=lambda config: restarted.append(config))
+        xray.operations = operations
+
+        app.scheduler = SimpleNamespace(add_job=lambda *args, **kwargs: None)
+        review_users = load_file("tests.hysteria_review_users", "app/jobs/review_users.py")
+
+        with patch.object(review_users, "GetDB", use_fresh_db), \
+                patch.object(xray_config, "GetDB", use_fresh_db), \
+                patch.object(review_users.UserResponse, "model_validate", return_value=SimpleNamespace()), \
+                patch.object(review_users.report, "status_change"):
+            review_users.review()
+
+        self.assertEqual(len(restarted), 1)
+        raw = next(item for item in restarted[0]["inbounds"] if item.get("tag") == "hy2")
+        self.assertEqual(raw["settings"]["users"], [])
+
+
+class MigrationTests(unittest.TestCase):
+    def test_mysql_enum_uses_sqlalchemy_member_names(self):
+        migration = load_file(
+            "tests.hysteria_migration",
+            "app/db/migrations/versions/e5f607a8b9c0_add_proxy_type_hysteria.py",
+        )
+        executed = []
+        fake_bind = SimpleNamespace(
+            dialect=SimpleNamespace(name="mysql"),
+            execute=lambda stmt: SimpleNamespace(scalar=lambda: 0),
+        )
+        fake_op = SimpleNamespace(
+            get_bind=lambda: fake_bind,
+            execute=lambda sql: executed.append(sql),
+        )
+        with patch.object(migration, "op", fake_op):
+            migration.upgrade()
+            migration.downgrade()
+
+        self.assertEqual(
+            executed[0],
+            "ALTER TABLE proxies MODIFY type ENUM('VMess','VLESS','Trojan','Shadowsocks','Hysteria') NOT NULL",
+        )
+        self.assertEqual(
+            executed[1],
+            "ALTER TABLE proxies MODIFY type ENUM('VMess','VLESS','Trojan','Shadowsocks') NOT NULL",
+        )
 
 
 if __name__ == "__main__":

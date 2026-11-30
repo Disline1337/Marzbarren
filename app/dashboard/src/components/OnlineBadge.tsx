@@ -17,15 +17,15 @@ export const OnlineBadge: FC<UserStatusProps> = ({ lastOnline }) => {
 
   if (!lastOnline || unixTime === null) {
     return (
-      <div className="circle border border-gray-400 dark:border-gray-600" />
+      <div className="circle border border-muted-foreground/40 bg-transparent" />
     );
   }
 
   const timeDifferenceInSeconds = currentTimeInSeconds - unixTime;
 
   if (timeDifferenceInSeconds <= 60) {
-    return <div className="circle pulse green bg-green-300 dark:bg-green-500" />;
+    return <div className="circle pulse green bg-emerald-500" />;
   }
 
-  return <div className="circle bg-gray-400 dark:bg-gray-600" />;
+  return <div className="circle bg-muted-foreground/40" />;
 };

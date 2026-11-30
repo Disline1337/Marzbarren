@@ -68,15 +68,15 @@ export const Textarea = React.forwardRef<HTMLTextAreaElement, TextareaProps>(
         )}
         <div
           className={cn(
-            "flex w-full items-stretch rounded-[6px]",
+            "flex w-full items-stretch rounded-lg",
             hasAddon &&
-              "overflow-hidden border border-input focus-within:border-primary/50 focus-within:ring-2 focus-within:ring-primary/40 dark:border-gray-600",
+              "overflow-hidden border border-input bg-card shadow-sm transition-colors hover:border-foreground/20 focus-within:border-primary/60 focus-within:ring-2 focus-within:ring-primary/25",
             disabled && "cursor-not-allowed bg-muted opacity-50",
             error && "border-destructive"
           )}
         >
           {startAdornment && (
-            <div className="flex items-center border-r border-input bg-muted px-3 text-sm text-muted-foreground dark:border-gray-600">
+            <div className="flex items-center border-r border-input bg-muted/60 px-3 text-sm text-muted-foreground">
               {startAdornment}
             </div>
           )}
@@ -86,7 +86,8 @@ export const Textarea = React.forwardRef<HTMLTextAreaElement, TextareaProps>(
             ref={ref}
             className={cn(
               "min-h-[80px] flex-1",
-              hasAddon && "rounded-none border-0 focus-visible:ring-0",
+              hasAddon &&
+                "rounded-none border-0 bg-transparent shadow-none focus-visible:ring-0",
               className
             )}
             placeholder={placeholder}
@@ -98,7 +99,7 @@ export const Textarea = React.forwardRef<HTMLTextAreaElement, TextareaProps>(
             {...props}
           />
           {endAdornment && (
-            <div className="flex items-center border-l border-input px-3 text-sm text-muted-foreground dark:border-gray-600">
+            <div className="flex items-center border-l border-input bg-muted/40 px-3 text-sm text-muted-foreground">
               {endAdornment}
             </div>
           )}

@@ -1,155 +1,1162 @@
 <!DOCTYPE html>
-<html>
-
+<html lang="ru" class="dark">
 <head>
-    <title>Subscription Information</title>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="theme-color" content="#0d1017">
+    <title>{{ profile_title or 'Subscription' }} — {{ user.username }}</title>
     <style>
+        :root {
+            --bg: #f6f8fb;
+            --card: #ffffff;
+            --card-subtle: #f1f5f9;
+            --text: #0f172a;
+            --muted: #64748b;
+            --border: #e2e8f0;
+            --primary: #2563eb;
+            --primary-soft: rgba(37, 99, 235, 0.10);
+            --primary-ring: rgba(37, 99, 235, 0.28);
+            --emerald: #10b981;
+            --emerald-soft: rgba(16, 185, 129, 0.12);
+            --amber: #f59e0b;
+            --amber-soft: rgba(245, 158, 11, 0.12);
+            --rose: #ef4444;
+            --rose-soft: rgba(239, 68, 68, 0.12);
+            --violet: #8b5cf6;
+            --violet-soft: rgba(139, 92, 246, 0.12);
+            --shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 8px 24px -12px rgba(15, 23, 42, 0.08);
+            --glow: radial-gradient(ellipse at top, rgba(37, 99, 235, 0.10), transparent 68%);
+        }
+
+        html.dark {
+            --bg: #0d1017;
+            --card: #141821;
+            --card-subtle: #1a202c;
+            --text: #f1f5f9;
+            --muted: #94a3b8;
+            --border: #252c3b;
+            --primary: #3b82f6;
+            --primary-soft: rgba(59, 130, 246, 0.14);
+            --primary-ring: rgba(59, 130, 246, 0.30);
+            --emerald: #34d399;
+            --emerald-soft: rgba(16, 185, 129, 0.15);
+            --amber: #fbbf24;
+            --amber-soft: rgba(245, 158, 11, 0.15);
+            --rose: #fb7185;
+            --rose-soft: rgba(244, 63, 94, 0.16);
+            --violet: #a78bfa;
+            --violet-soft: rgba(139, 92, 246, 0.16);
+            --shadow: 0 1px 2px rgba(0, 0, 0, 0.25), 0 16px 36px -18px rgba(0, 0, 0, 0.55);
+            --glow: radial-gradient(ellipse at top, rgba(59, 130, 246, 0.14), transparent 65%);
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
         body {
-            font-family: Arial, sans-serif;
-            padding: 20px;
+            font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            min-height: 100vh;
+            line-height: 1.5;
+            -webkit-font-smoothing: antialiased;
+        }
+
+        .ambient {
+            position: fixed;
+            inset: 0 0 auto 0;
+            height: 360px;
+            background: var(--glow);
+            pointer-events: none;
+            z-index: 0;
+        }
+
+        .wrap {
+            position: relative;
+            z-index: 1;
+            max-width: 860px;
+            margin: 0 auto;
+            padding: 28px 16px 48px;
+            display: flex;
+            flex-direction: column;
+            gap: 18px;
+        }
+
+        @keyframes fadeUp {
+            from { opacity: 0; transform: translateY(10px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+
+        @keyframes fadeUpSm {
+            from { opacity: 0; transform: translateY(5px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+
+        .anim {
+            animation: fadeUp 360ms cubic-bezier(0.16, 1, 0.3, 1) both;
+        }
+
+        .d1 { animation-delay: 50ms; }
+        .d2 { animation-delay: 110ms; }
+        .d3 { animation-delay: 170ms; }
+
+        .header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+            flex-wrap: wrap;
+            padding-bottom: 16px;
+            border-bottom: 1px solid var(--border);
+        }
+
+        .brand {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            min-width: 0;
+        }
+
+        .logo {
+            width: 44px;
+            height: 44px;
+            border-radius: 13px;
+            background: var(--primary-soft);
+            border: 1px solid var(--primary-ring);
+            color: var(--primary);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            flex-shrink: 0;
+        }
+
+        .title-row {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            flex-wrap: wrap;
         }
 
         h1 {
-            margin-top: 0;
+            font-size: 20px;
+            font-weight: 600;
+            letter-spacing: -0.02em;
         }
 
-        .link-input {
-            margin-bottom: 10px;
+        .subtitle {
+            font-size: 13px;
+            color: var(--muted);
+            margin-top: 2px;
         }
 
-        .copy-button {
-            margin-left: 10px;
+        .header-actions {
+            display: flex;
+            align-items: center;
+            gap: 8px;
         }
 
-        .status {
-            display: inline-block;
-            padding: 3px 8px;
-            border-radius: 3px;
-            font-weight: bold;
-            font-size: 16px;
-            line-height: 1;
+        .btn {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 7px;
+            height: 36px;
+            padding: 0 13px;
+            border-radius: 10px;
+            border: 1px solid var(--border);
+            background: var(--card);
+            color: var(--text);
+            font-size: 13px;
+            font-weight: 500;
+            cursor: pointer;
+            text-decoration: none;
+            transition: background 150ms ease, border-color 150ms ease, transform 120ms ease, color 150ms ease;
+            user-select: none;
+            white-space: nowrap;
         }
 
-        .active {
-            background-color: #4CAF50;
-            color: white;
+        .btn:hover {
+            background: var(--card-subtle);
+            border-color: var(--primary-ring);
         }
 
-        .limited {
-            background-color: #F44336;
-            color: white;
+        .btn:active {
+            transform: scale(0.97);
         }
 
-        .expired {
-            background-color: #FF9800;
-            color: white;
+        .btn-icon {
+            width: 36px;
+            padding: 0;
         }
 
-        .disabled {
-            background-color: #9E9E9E;
-            color: white;
+        .btn-primary {
+            background: var(--primary);
+            border-color: var(--primary);
+            color: #ffffff;
+            box-shadow: 0 4px 14px -4px rgba(59, 130, 246, 0.45);
         }
 
-        .qr-popup {
-            position: fixed;
-            top: 50%;
-            left: 50%;
-            transform: translate(-50%, -50%);
-            background-color: white;
-            padding: 10px 25px 25px 25px;
+        .btn-primary:hover {
+            background: #2563eb;
+            border-color: #2563eb;
+            color: #ffffff;
+        }
+
+        .btn-sm {
+            height: 32px;
+            padding: 0 10px;
+            font-size: 12px;
             border-radius: 8px;
-            box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
-            display: none;
-            z-index: 9999;
         }
 
-        .qr-close-button {
-            text-align: right;
-            margin-bottom: 5px;
-            margin-right: -15px;
+        .status-pill {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            padding: 3px 10px;
+            border-radius: 9999px;
+            font-size: 12px;
+            font-weight: 600;
+        }
+
+        .status-dot {
+            width: 7px;
+            height: 7px;
+            border-radius: 9999px;
+            background: currentColor;
+        }
+
+        .status-active { background: var(--emerald-soft); color: var(--emerald); }
+        .status-limited { background: var(--rose-soft); color: var(--rose); }
+        .status-expired { background: var(--amber-soft); color: var(--amber); }
+        .status-on_hold { background: var(--violet-soft); color: var(--violet); }
+        .status-disabled { background: var(--card-subtle); color: var(--muted); }
+
+        .grid-2 {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 14px;
+        }
+
+        @media (max-width: 640px) {
+            .grid-2 { grid-template-columns: 1fr; }
+        }
+
+        .card {
+            background: var(--card);
+            border: 1px solid var(--border);
+            border-radius: 16px;
+            padding: 20px;
+            box-shadow: var(--shadow);
+            transition: border-color 180ms ease, transform 180ms ease;
+        }
+
+        .stat-card:hover {
+            border-color: var(--primary-ring);
+            transform: translateY(-2px);
+        }
+
+        .card-label {
+            font-size: 11px;
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: 0.06em;
+            color: var(--muted);
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+        }
+
+        .stat-value {
+            margin-top: 10px;
+            font-size: 26px;
+            font-weight: 650;
+            letter-spacing: -0.02em;
+            font-variant-numeric: tabular-nums;
+            display: flex;
+            align-items: baseline;
+            gap: 8px;
+            flex-wrap: wrap;
+        }
+
+        .stat-sub {
+            font-size: 14px;
+            font-weight: 400;
+            color: var(--muted);
+        }
+
+        .progress-track {
+            margin-top: 14px;
+            height: 6px;
+            border-radius: 9999px;
+            background: var(--card-subtle);
+            overflow: hidden;
+        }
+
+        .progress-fill {
+            height: 100%;
+            border-radius: 9999px;
+            background: var(--primary);
+            transition: width 600ms cubic-bezier(0.16, 1, 0.3, 1);
+        }
+
+        .progress-warn { background: var(--amber); }
+        .progress-danger { background: var(--rose); }
+
+        .stat-meta {
+            margin-top: 8px;
+            font-size: 12px;
+            color: var(--muted);
+            display: flex;
+            justify-content: space-between;
+            gap: 8px;
+            font-variant-numeric: tabular-nums;
+        }
+
+        .section-head {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
+            margin-bottom: 14px;
+            flex-wrap: wrap;
+        }
+
+        .section-title {
+            font-size: 15px;
+            font-weight: 600;
+            letter-spacing: -0.01em;
+        }
+
+        .sub-box {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            padding: 6px 6px 6px 12px;
+            border-radius: 12px;
+            border: 1px solid var(--border);
+            background: var(--card-subtle);
+            transition: border-color 150ms ease;
+        }
+
+        .sub-box:focus-within {
+            border-color: var(--primary);
+        }
+
+        @media (max-width: 560px) {
+            .sub-box {
+                flex-direction: column;
+                align-items: stretch;
+                padding: 10px;
+            }
+        }
+
+        .sub-input {
+            flex: 1;
+            min-width: 0;
+            height: 32px;
+            border: none;
+            background: transparent;
+            color: var(--text);
+            font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+            font-size: 12px;
+            outline: none;
+        }
+
+        .sub-actions {
+            display: flex;
+            gap: 6px;
+            flex-shrink: 0;
+        }
+
+        .divider {
+            height: 1px;
+            background: var(--border);
+            margin: 16px 0;
+        }
+
+        .platform-bar {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+            flex-wrap: wrap;
+            margin-bottom: 12px;
+        }
+
+        .platform-label {
+            font-size: 13px;
+            font-weight: 500;
+            color: var(--muted);
+        }
+
+        .select-wrap {
+            position: relative;
+            min-width: 190px;
+        }
+
+        .platform-select {
+            width: 100%;
+            height: 36px;
+            appearance: none;
+            -webkit-appearance: none;
+            padding: 0 34px 0 12px;
+            border-radius: 10px;
+            border: 1px solid var(--border);
+            background: var(--card-subtle);
+            color: var(--text);
+            font-family: inherit;
+            font-size: 13px;
+            font-weight: 500;
+            cursor: pointer;
+            outline: none;
+            transition: border-color 150ms ease, background 150ms ease;
+        }
+
+        .platform-select:hover,
+        .platform-select:focus {
+            border-color: var(--primary);
+        }
+
+        .select-chevron {
+            position: absolute;
+            right: 11px;
+            top: 50%;
+            transform: translateY(-50%);
+            pointer-events: none;
+            color: var(--muted);
+        }
+
+        .apps-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(175px, 1fr));
+            gap: 10px;
+        }
+
+        .app-card {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
+            padding: 12px 14px;
+            border-radius: 12px;
+            border: 1px solid var(--border);
+            background: var(--card-subtle);
+            color: var(--text);
+            text-decoration: none;
+            transition: border-color 150ms ease, background 150ms ease, transform 140ms ease;
+            animation: fadeUpSm 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
+        }
+
+        .app-card:hover {
+            border-color: var(--primary);
+            background: var(--primary-soft);
+            transform: translateY(-1px);
+        }
+
+        .app-card:active {
+            transform: scale(0.98);
+        }
+
+        .app-name {
+            font-size: 13px;
+            font-weight: 600;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        .app-meta {
+            font-size: 11px;
+            color: var(--muted);
+            margin-top: 2px;
+        }
+
+        .app-pill {
+            font-size: 9px;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.04em;
+            padding: 1px 6px;
+            border-radius: 9999px;
+            background: var(--primary-soft);
+            color: var(--primary);
+        }
+
+        .app-arrow {
+            color: var(--muted);
+            flex-shrink: 0;
+            transition: transform 150ms ease, color 150ms ease;
+        }
+
+        .app-card:hover .app-arrow {
+            color: var(--primary);
+            transform: translateX(2px);
+        }
+
+        .notice {
+            display: flex;
+            align-items: flex-start;
+            gap: 12px;
+            padding: 14px 16px;
+            border-radius: 12px;
+            background: var(--primary-soft);
+            border: 1px solid var(--primary-ring);
+            font-size: 13px;
+            color: var(--text);
+        }
+
+        .links-list {
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
+
+        .link-row {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
+            padding: 10px 12px;
+            border-radius: 12px;
+            border: 1px solid var(--border);
+            background: var(--card-subtle);
+            transition: border-color 150ms ease;
+        }
+
+        .link-row:hover {
+            border-color: var(--primary-ring);
+        }
+
+        .link-info {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            min-width: 0;
+            flex: 1;
+        }
+
+        .proto-badge {
+            flex-shrink: 0;
+            padding: 2px 7px;
+            border-radius: 6px;
+            font-size: 10px;
+            font-weight: 700;
+            letter-spacing: 0.04em;
+            text-transform: uppercase;
+            background: var(--primary-soft);
+            color: var(--primary);
+        }
+
+        .proto-hy2 { background: var(--violet-soft); color: var(--violet); }
+        .proto-trojan { background: var(--amber-soft); color: var(--amber); }
+        .proto-ss { background: var(--emerald-soft); color: var(--emerald); }
+
+        .link-name {
+            font-size: 13px;
+            font-weight: 500;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        .link-btns {
+            display: flex;
+            gap: 6px;
+            flex-shrink: 0;
+        }
+
+        .modal-backdrop {
+            position: fixed;
+            inset: 0;
+            background: rgba(0, 0, 0, 0.62);
+            backdrop-filter: blur(6px);
+            display: none;
+            align-items: center;
+            justify-content: center;
+            padding: 16px;
+            z-index: 100;
+        }
+
+        .modal-backdrop.open {
+            display: flex;
+        }
+
+        .modal {
+            width: 100%;
+            max-width: 340px;
+            background: var(--card);
+            border: 1px solid var(--border);
+            border-radius: 18px;
+            padding: 20px;
+            box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
+            animation: fadeUp 200ms cubic-bezier(0.16, 1, 0.3, 1) both;
+        }
+
+        .modal-head {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            margin-bottom: 14px;
+        }
+
+        .modal-title {
+            font-size: 14px;
+            font-weight: 600;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+
+        .qr-box {
+            background: #ffffff;
+            padding: 14px;
+            border-radius: 12px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            min-height: 248px;
+        }
+
+        .qr-box img, .qr-box canvas {
+            display: block;
+            max-width: 100%;
+            height: auto;
+        }
+
+        .toast {
+            position: fixed;
+            bottom: 24px;
+            left: 50%;
+            transform: translateX(-50%) translateY(16px);
+            background: var(--text);
+            color: var(--bg);
+            padding: 9px 16px;
+            border-radius: 9999px;
+            font-size: 13px;
+            font-weight: 500;
+            opacity: 0;
+            pointer-events: none;
+            transition: opacity 180ms ease, transform 180ms ease;
+            z-index: 200;
+            box-shadow: 0 12px 30px rgba(0, 0, 0, 0.25);
+        }
+
+        .toast.show {
+            opacity: 1;
+            transform: translateX(-50%) translateY(0);
         }
     </style>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js" defer></script>
 </head>
-
 <body>
-    <h1>User Information</h1>
-    <p>Username: {{ user.username }}</p>
-    <p>Status: <span
-            class="status {% if user.status.value == 'active' %}active{% elif user.status.value == 'limited' %}limited{% elif user.status.value == 'expired' %}expired{% elif user.status.value == 'disabled' %}disabled{% endif %}">{{
-            user.status.value }}</span></p>
-    <p>Data Limit: {% if not user.data_limit %}∞{% else %}{{ user.data_limit | bytesformat }}{% endif %}</p>
-    <p>Data Used: {{ user.used_traffic | bytesformat }}{% if user.data_limit_reset_strategy != 'no_reset' %} (resets
-        every {{ user.data_limit_reset_strategy.value }}){% endif %}</p>
-    <p>Expiration Date:
-        {% if not user.expire %}
-        ∞
-        {% else %}
-        {% set current_timestamp = now().timestamp() %}
-        {% set remaining_days = ((user.expire - current_timestamp) // (24 * 3600)) %}
-        {{ user.expire | datetime }} ({{ remaining_days | int }} days
-        remaining)
-        {% endif %}</p>
+    {% set status_val = user.status.value if user.status.value is defined else user.status %}
+    {% set reset_val = user.data_limit_reset_strategy.value if user.data_limit_reset_strategy.value is defined else user.data_limit_reset_strategy %}
+    {% set clean_support = support_url.strip() if support_url else '' %}
+    {% set has_support = clean_support and clean_support.rstrip('/') not in ('https://t.me', 'http://t.me') %}
+    {% set pct = ((user.used_traffic / user.data_limit) * 100) if user.data_limit else 0 %}
+    {% set pct_clamped = 100 if pct > 100 else pct %}
 
-    {% if links_hidden %}
-    <h2>Links</h2>
-    <p>Proxy links are hidden until a subscription client registers this device.</p>
-    {% elif user.status == 'active' %}
-    <h2>Links:</h2>
-    <ul>
-        {% for link in user.links %}
-        <li>
-            <input type="text" value="{{ link }}" readonly>
-            <button class="copy-button" onclick="copyLink('{{ link }}', this)">Copy</button>
-            <button class="qr-button" data-link="{{ link }}">QR Code</button>
-        </li>
-        {% endfor %}
-    </ul>
-    <div class="qr-popup" id="qrPopup">
-        <div class="qr-close-button">
-            <button onclick="closeQrPopup()">X</button>
+    <div class="ambient" aria-hidden="true"></div>
+
+    <main class="wrap">
+        <header class="header anim">
+            <div class="brand">
+                <div class="logo" aria-hidden="true">
+                    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+                        <path d="m9 12 2 2 4-4"/>
+                    </svg>
+                </div>
+                <div style="min-width:0">
+                    <div class="title-row">
+                        <h1>{{ profile_title or 'VPN Subscription' }}</h1>
+                        <span class="status-pill status-{{ status_val }}">
+                            <span class="status-dot"></span>
+                            <span data-i18n="status.{{ status_val }}">{{ status_val }}</span>
+                        </span>
+                    </div>
+                    <div class="subtitle">{{ user.username }}</div>
+                </div>
+            </div>
+
+            <div class="header-actions">
+                {% if has_support %}
+                <a class="btn" href="{{ clean_support }}" target="_blank" rel="noreferrer" data-i18n="support">Support</a>
+                {% endif %}
+                <button type="button" class="btn btn-icon" id="langBtn" title="RU / EN">RU</button>
+                <button type="button" class="btn btn-icon" id="themeBtn" aria-label="Toggle theme">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>
+                    </svg>
+                </button>
+            </div>
+        </header>
+
+        <section class="grid-2 anim d1">
+            <div class="card stat-card">
+                <div class="card-label">
+                    <span data-i18n="traffic">Traffic</span>
+                    {% if reset_val and reset_val != 'no_reset' %}
+                    <span><span data-i18n="resets">Resets</span>: <span data-i18n="reset.{{ reset_val }}">{{ reset_val }}</span></span>
+                    {% endif %}
+                </div>
+                <div class="stat-value">
+                    <span>{{ user.used_traffic | bytesformat }}</span>
+                    <span class="stat-sub">/ {% if not user.data_limit %}∞{% else %}{{ user.data_limit | bytesformat }}{% endif %}</span>
+                </div>
+                <div class="progress-track">
+                    <div class="progress-fill {% if user.data_limit and pct >= 95 %}progress-danger{% elif user.data_limit and pct >= 75 %}progress-warn{% endif %}"
+                         style="width: {{ pct_clamped if user.data_limit else 100 }}%"></div>
+                </div>
+                <div class="stat-meta">
+                    <span>{% if user.data_limit %}{{ pct_clamped | round(0) | int }}%{% else %}<span data-i18n="unlimited">Unlimited</span>{% endif %}</span>
+                    {% if user.lifetime_used_traffic %}
+                    <span><span data-i18n="total">Total</span>: {{ user.lifetime_used_traffic | bytesformat }}</span>
+                    {% endif %}
+                </div>
+            </div>
+
+            <div class="card stat-card">
+                <div class="card-label">
+                    <span data-i18n="expiration">Expiration</span>
+                </div>
+                {% if not user.expire %}
+                <div class="stat-value">
+                    <span>∞</span>
+                    <span class="stat-sub" data-i18n="unlimited">Unlimited</span>
+                </div>
+                <div class="stat-meta">
+                    <span data-i18n="noExpiry">Never expires</span>
+                </div>
+                {% else %}
+                {% set current_timestamp = now().timestamp() %}
+                {% set remaining_days = ((user.expire - current_timestamp) // (24 * 3600)) | int %}
+                <div class="stat-value">
+                    <span>{{ user.expire | datetime }}</span>
+                </div>
+                <div class="stat-meta">
+                    {% if remaining_days >= 0 %}
+                    <span>{{ remaining_days }} <span data-i18n="daysLeft">days remaining</span></span>
+                    {% else %}
+                    <span style="color: var(--rose)" data-i18n="expiredLabel">Subscription expired</span>
+                    {% endif %}
+                </div>
+                {% endif %}
+            </div>
+        </section>
+
+        <section class="card anim d2">
+            <div class="section-head">
+                <h2 class="section-title" data-i18n="quickConnect">Quick Connect</h2>
+                <span class="subtitle" style="margin-top:0" data-i18n="subLinkHint">Subscription link</span>
+            </div>
+
+            <div class="sub-box">
+                <input type="text" class="sub-input" id="subUrlInput" value="{{ subscription_url or '' }}" readonly>
+                <div class="sub-actions">
+                    <button type="button" class="btn btn-primary btn-sm" id="copySubBtn">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>
+                        </svg>
+                        <span data-i18n="copy">Copy</span>
+                    </button>
+                    <button type="button" class="btn btn-sm" id="qrSubBtn">QR</button>
+                </div>
+            </div>
+
+            <div class="divider"></div>
+
+            <div class="platform-bar">
+                <span class="platform-label" data-i18n="openInApp">Add subscription to client</span>
+                <div class="select-wrap">
+                    <select class="platform-select" id="platformSelect" aria-label="Platform">
+                        <option value="ios">iOS / iPadOS</option>
+                        <option value="android">Android</option>
+                        <option value="windows">Windows</option>
+                        <option value="macos">macOS</option>
+                        <option value="linux">Linux</option>
+                        <option value="all" data-i18n="allPlatforms">All platforms</option>
+                    </select>
+                    <svg class="select-chevron" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="m6 9 6 6 6-6"/>
+                    </svg>
+                </div>
+            </div>
+
+            <div class="apps-grid" id="appsGrid"></div>
+        </section>
+
+        <section class="card anim d3">
+            <div class="section-head">
+                <h2 class="section-title" data-i18n="configs">Configurations</h2>
+                {% if not links_hidden and status_val == 'active' and user.links %}
+                <button type="button" class="btn btn-sm" id="copyAllBtn" data-i18n="copyAll">Copy All</button>
+                {% endif %}
+            </div>
+
+            {% if links_hidden %}
+            <div class="notice">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;color:var(--primary);margin-top:1px">
+                    <circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/>
+                </svg>
+                <div data-i18n="hwidNotice">
+                    Proxy links are hidden until a subscription client registers this device. Copy the subscription link or select your platform above.
+                </div>
+            </div>
+            {% elif status_val == 'active' and user.links %}
+            <div class="links-list" id="linksList"></div>
+            {% else %}
+            <p class="subtitle" data-i18n="noActiveLinks">No active configurations available.</p>
+            {% endif %}
+        </section>
+    </main>
+
+    <div class="modal-backdrop" id="qrModal" role="dialog" aria-modal="true">
+        <div class="modal">
+            <div class="modal-head">
+                <span class="modal-title" id="qrTitle">QR Code</span>
+                <button type="button" class="btn btn-icon btn-sm" id="qrCloseBtn" aria-label="Close">&times;</button>
+            </div>
+            <div class="qr-box" id="qrContainer"></div>
         </div>
-        <div id="qrCodeContainer"></div>
     </div>
-    {% endif %}
+
+    <div class="toast" id="toast"></div>
 
     <script>
-        function copyLink(link, button) {
-            const tempInput = document.createElement('input');
-            tempInput.setAttribute('value', link);
-            document.body.appendChild(tempInput);
-            tempInput.select();
-            document.execCommand('copy');
-            document.body.removeChild(tempInput);
+        const SUB_URL = ({{ (subscription_url or '') | tojson }}) || window.location.href;
+        const PROFILE_TITLE = {{ (profile_title or 'Subscription') | tojson }};
+        const RAW_LINKS = {{ ([] if links_hidden else (user.links or [])) | tojson }};
 
-            button.textContent = 'Copied!';
-            setTimeout(function () {
-                button.textContent = 'Copy';
-            }, 1500);
-        }
+        const I18N = {
+            ru: {
+                support: "Поддержка",
+                traffic: "Трафик",
+                resets: "Сброс",
+                unlimited: "Безлимит",
+                total: "Всего",
+                expiration: "Срок действия",
+                noExpiry: "Бессрочная подписка",
+                daysLeft: "дн. осталось",
+                expiredLabel: "Подписка истекла",
+                quickConnect: "Быстрое подключение",
+                subLinkHint: "Ссылка подписки",
+                openInApp: "Импорт в приложение",
+                allPlatforms: "Все платформы",
+                recommended: "Топ",
+                configs: "Конфигурации",
+                copyAll: "Скопировать все",
+                copy: "Копировать",
+                copied: "Скопировано в буфер",
+                hwidNotice: "Прямые ссылки скрыты, пока VPN-клиент не зарегистрирует это устройство. Скопируйте ссылку подписки или выберите свою платформу выше.",
+                noActiveLinks: "Нет доступных активных конфигураций.",
+                "status.active": "Активна",
+                "status.limited": "Лимит исчерпан",
+                "status.expired": "Истекла",
+                "status.disabled": "Отключена",
+                "status.on_hold": "Ожидание",
+                "reset.day": "ежедневно",
+                "reset.week": "еженедельно",
+                "reset.month": "ежемесячно",
+                "reset.year": "ежегодно"
+            },
+            en: {
+                support: "Support",
+                traffic: "Traffic",
+                resets: "Resets",
+                unlimited: "Unlimited",
+                total: "Total",
+                expiration: "Expiration",
+                noExpiry: "Never expires",
+                daysLeft: "days remaining",
+                expiredLabel: "Subscription expired",
+                quickConnect: "Quick Connect",
+                subLinkHint: "Subscription link",
+                openInApp: "Import into client",
+                allPlatforms: "All platforms",
+                recommended: "Top",
+                configs: "Configurations",
+                copyAll: "Copy All",
+                copy: "Copy",
+                copied: "Copied to clipboard",
+                hwidNotice: "Proxy links are hidden until a subscription client registers this device. Copy the subscription URL or choose your platform above.",
+                noActiveLinks: "No active configurations available.",
+                "status.active": "Active",
+                "status.limited": "Limited",
+                "status.expired": "Expired",
+                "status.disabled": "Disabled",
+                "status.on_hold": "On Hold",
+                "reset.day": "daily",
+                "reset.week": "weekly",
+                "reset.month": "monthly",
+                "reset.year": "yearly"
+            }
+        };
 
-        const qrButtons = document.querySelectorAll('.qr-button');
-        const qrPopup = document.getElementById('qrPopup');
+        let lang = localStorage.getItem("sub-lang") || ((navigator.language || "").toLowerCase().startsWith("ru") ? "ru" : "en");
 
-        qrButtons.forEach((qrButton) => {
-            qrButton.addEventListener('click', () => {
-                const link = qrButton.dataset.link;
-                while (qrCodeContainer.firstChild) {
-                    qrCodeContainer.removeChild(qrCodeContainer.firstChild);
-                }
-                const qrCode = new QRCode(qrCodeContainer, {
-                    text: link,
-                    width: 256,
-                    height: 256,
-                    correctLevel: QRCode.CorrectLevel.L
-                });
-                qrPopup.style.display = 'block';
+        function applyLang() {
+            const dict = I18N[lang] || I18N.en;
+            document.documentElement.lang = lang;
+            document.getElementById("langBtn").textContent = lang.toUpperCase();
+            document.querySelectorAll("[data-i18n]").forEach((el) => {
+                const key = el.getAttribute("data-i18n");
+                if (dict[key]) el.textContent = dict[key];
             });
-        });
-        function closeQrPopup() {
-            document.getElementById('qrPopup').style.display = 'none';
         }
+
+        const savedTheme = localStorage.getItem("sub-theme") || "dark";
+        document.documentElement.classList.toggle("dark", savedTheme === "dark");
+
+        document.getElementById("themeBtn").addEventListener("click", () => {
+            const isDark = document.documentElement.classList.toggle("dark");
+            localStorage.setItem("sub-theme", isDark ? "dark" : "light");
+            document.querySelector('meta[name="theme-color"]').setAttribute("content", isDark ? "#0d1017" : "#f6f8fb");
+        });
+
+        document.getElementById("langBtn").addEventListener("click", () => {
+            lang = lang === "ru" ? "en" : "ru";
+            localStorage.setItem("sub-lang", lang);
+            applyLang();
+            renderApps();
+            renderLinks();
+        });
+
+        let toastTimer = null;
+        function showToast(msg) {
+            const el = document.getElementById("toast");
+            el.textContent = msg;
+            el.classList.add("show");
+            clearTimeout(toastTimer);
+            toastTimer = setTimeout(() => el.classList.remove("show"), 1800);
+        }
+
+        async function copyText(text) {
+            try {
+                await navigator.clipboard.writeText(text);
+            } catch {
+                const area = document.createElement("textarea");
+                area.value = text;
+                area.style.position = "fixed";
+                area.style.opacity = "0";
+                document.body.appendChild(area);
+                area.select();
+                document.execCommand("copy");
+                document.body.removeChild(area);
+            }
+            showToast((I18N[lang] || I18N.en).copied);
+        }
+
+        function openQr(title, text) {
+            const modal = document.getElementById("qrModal");
+            const container = document.getElementById("qrContainer");
+            document.getElementById("qrTitle").textContent = title;
+            container.innerHTML = "";
+            if (typeof QRCode !== "undefined") {
+                new QRCode(container, { text, width: 220, height: 220, correctLevel: QRCode.CorrectLevel.M });
+            } else {
+                container.textContent = text;
+                container.style.wordBreak = "break-all";
+                container.style.color = "#0f172a";
+                container.style.fontSize = "11px";
+            }
+            modal.classList.add("open");
+        }
+
+        function closeQr() {
+            document.getElementById("qrModal").classList.remove("open");
+        }
+
+        document.getElementById("qrCloseBtn").addEventListener("click", closeQr);
+        document.getElementById("qrModal").addEventListener("click", (e) => {
+            if (e.target.id === "qrModal") closeQr();
+        });
+        document.addEventListener("keydown", (e) => {
+            if (e.key === "Escape") closeQr();
+        });
+
+        const subInput = document.getElementById("subUrlInput");
+        subInput.value = SUB_URL;
+        subInput.addEventListener("click", () => subInput.select());
+        document.getElementById("copySubBtn").addEventListener("click", () => copyText(SUB_URL));
+        document.getElementById("qrSubBtn").addEventListener("click", () => openQr(PROFILE_TITLE, SUB_URL));
+
+        const enc = encodeURIComponent(SUB_URL);
+        const encTitle = encodeURIComponent(PROFILE_TITLE);
+        const APPS = [
+            {
+                name: "Happ",
+                meta: "Xray · Routing · HWID",
+                recommended: true,
+                platforms: ["ios", "android", "windows", "macos", "linux"],
+                href: `happ://add/${SUB_URL}`
+            },
+            {
+                name: "INCY",
+                meta: "Xray · Routing · HWID",
+                recommended: true,
+                platforms: ["ios", "android", "windows", "macos"],
+                href: `incy://add/${SUB_URL}`
+            },
+            {
+                name: "v2RayTun",
+                meta: "Xray · HWID",
+                platforms: ["ios", "android", "windows", "macos"],
+                href: `v2raytun://import/${SUB_URL}`
+            },
+            {
+                name: "Streisand",
+                meta: "Xray · Apple",
+                platforms: ["ios", "macos"],
+                href: `streisand://import/${SUB_URL}`
+            },
+            {
+                name: "v2rayNG",
+                meta: "Xray · Android",
+                platforms: ["android"],
+                href: `v2rayng://install-config?url=${enc}`
+            },
+            {
+                name: "v2rayN",
+                meta: "Xray · Desktop",
+                platforms: ["windows", "macos", "linux"],
+                href: `v2rayn://install-config?url=${enc}`
+            },
+            {
+                name: "V2Box",
+                meta: "Xray · Mobile",
+                platforms: ["ios", "android"],
+                href: `v2box://install-sub?url=${enc}&name=${encTitle}`
+            }
+        ];
+
+        function detectPlatform() {
+            const ua = (navigator.userAgent || "").toLowerCase();
+            if (/iphone|ipad|ipod/.test(ua) || (ua.includes("mac") && "ontouchend" in document)) return "ios";
+            if (ua.includes("android")) return "android";
+            if (ua.includes("win")) return "windows";
+            if (ua.includes("mac")) return "macos";
+            if (ua.includes("linux")) return "linux";
+            return "all";
+        }
+
+        const platformSelect = document.getElementById("platformSelect");
+        platformSelect.value = detectPlatform();
+        platformSelect.addEventListener("change", renderApps);
+
+        function renderApps() {
+            const grid = document.getElementById("appsGrid");
+            const selected = platformSelect.value;
+            const dict = I18N[lang] || I18N.en;
+            const items = selected === "all"
+                ? APPS
+                : APPS.filter((app) => app.platforms.includes(selected));
+            grid.innerHTML = "";
+            items.forEach((item, idx) => {
+                const a = document.createElement("a");
+                a.className = "app-card";
+                a.style.animationDelay = `${idx * 35}ms`;
+                a.href = item.href;
+                const badge = item.recommended
+                    ? `<span class="app-pill">${dict.recommended}</span>`
+                    : "";
+                a.innerHTML = `
+                    <div style="min-width:0">
+                        <div class="app-name"><span>${item.name}</span>${badge}</div>
+                        <div class="app-meta">${item.meta}</div>
+                    </div>
+                    <svg class="app-arrow" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M5 12h14"/><path d="m12 5 7 7-7 7"/>
+                    </svg>
+                `;
+                grid.appendChild(a);
+            });
+        }
+
+        function parseLinkMeta(link, index) {
+            const protoRaw = (link.split("://")[0] || "proxy").toLowerCase();
+            const proto = protoRaw === "hysteria2" ? "hy2" : protoRaw;
+            let name = `Config #${index + 1}`;
+            if (proto === "vmess") {
+                try {
+                    const decoded = JSON.parse(atob(link.slice(8)));
+                    if (decoded && decoded.ps) name = decoded.ps;
+                } catch {}
+            } else {
+                const hashIdx = link.indexOf("#");
+                if (hashIdx !== -1) {
+                    try {
+                        name = decodeURIComponent(link.slice(hashIdx + 1)) || name;
+                    } catch {
+                        name = link.slice(hashIdx + 1) || name;
+                    }
+                }
+            }
+            return { proto, name };
+        }
+
+        function renderLinks() {
+            const container = document.getElementById("linksList");
+            if (!container) return;
+            const dict = I18N[lang] || I18N.en;
+            container.innerHTML = "";
+            RAW_LINKS.forEach((link, idx) => {
+                const { proto, name } = parseLinkMeta(link, idx);
+                const row = document.createElement("div");
+                row.className = "link-row";
+
+                const info = document.createElement("div");
+                info.className = "link-info";
+
+                const badge = document.createElement("span");
+                badge.className = `proto-badge proto-${proto}`;
+                badge.textContent = proto;
+
+                const title = document.createElement("span");
+                title.className = "link-name";
+                title.textContent = name;
+                title.title = name;
+
+                info.appendChild(badge);
+                info.appendChild(title);
+
+                const btns = document.createElement("div");
+                btns.className = "link-btns";
+
+                const copyBtn = document.createElement("button");
+                copyBtn.type = "button";
+                copyBtn.className = "btn btn-sm";
+                copyBtn.textContent = dict.copy;
+                copyBtn.addEventListener("click", () => copyText(link));
+
+                const qrBtn = document.createElement("button");
+                qrBtn.type = "button";
+                qrBtn.className = "btn btn-sm";
+                qrBtn.textContent = "QR";
+                qrBtn.addEventListener("click", () => openQr(name, link));
+
+                btns.appendChild(copyBtn);
+                btns.appendChild(qrBtn);
+
+                row.appendChild(info);
+                row.appendChild(btns);
+                container.appendChild(row);
+            });
+        }
+
+        const copyAllBtn = document.getElementById("copyAllBtn");
+        if (copyAllBtn) {
+            copyAllBtn.addEventListener("click", () => copyText(RAW_LINKS.join("\n")));
+        }
+
+        applyLang();
+        renderApps();
+        renderLinks();
     </script>
 </body>
-
 </html>

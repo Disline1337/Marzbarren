@@ -80,8 +80,8 @@ def review():
                     add_notification_reminders(db, user, now)
                 continue
 
-            xray.operations.remove_user(user)
             update_user_status(db, user, status)
+            xray.operations.remove_user(user)
 
             report.status_change(username=user.username, status=status,
                                  user=UserResponse.model_validate(user), user_admin=user.admin)

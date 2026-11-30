@@ -117,6 +117,8 @@ const hostsSchema = z.record(
       xhttp_mode: z.string().nullable().default(""),
       xhttp_extra: z.string().nullable().default(""),
       finalmask: z.string().nullable().default(""),
+      ech_config_list: z.string().nullable().default(""),
+      pinned_peer_cert_sha256: z.string().nullable().default(""),
     })
   )
 );
@@ -324,6 +326,8 @@ const AccordionInbound: FC<AccordionInboundType> = ({
       xhttp_mode: "",
       xhttp_extra: "",
       finalmask: "",
+      ech_config_list: "",
+      pinned_peer_cert_sha256: "",
     } as never);
   };
 
@@ -352,10 +356,10 @@ const AccordionInbound: FC<AccordionInboundType> = ({
   return (
     <AccordionItem
       value={String(inboundIndex)}
-      className="w-full rounded border border-gray-200 p-1 dark:border-gray-600"
+      className="w-full rounded-xl border border-border/80 bg-card/50 p-1"
     >
-      <AccordionTrigger className="rounded-sm px-2 py-2 hover:no-underline">
-        <span className="flex-1 text-left text-sm font-medium text-gray-700 dark:text-gray-300">
+      <AccordionTrigger className="rounded-lg px-2.5 py-2 hover:no-underline">
+        <span className="flex-1 text-left text-sm font-medium text-foreground">
           {hostKey}
         </span>
       </AccordionTrigger>
@@ -368,7 +372,7 @@ const AccordionInbound: FC<AccordionInboundType> = ({
               <div key={host.id} id={host.id} className="w-full">
                 <div
                   id={host.id}
-                  className="flex w-full flex-col gap-3 rounded border border-gray-200 bg-[#fcfbfb] p-2 dark:border-gray-600 dark:bg-[#273142]"
+                  className="flex w-full flex-col gap-3 rounded-xl border border-border/80 bg-muted/35 p-3"
                 >
                   <Input
                     placeholder="Remark"
@@ -788,11 +792,54 @@ const AccordionInbound: FC<AccordionInboundType> = ({
                                 />
                               </div>
                               <div>
-                                <Label className="mb-1 block">
-                                  {t("hostsDialog.xhttpExtra")}
-                                </Label>
+                                <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
+                                  <Label>{t("hostsDialog.xhttpExtra")}</Label>
+                                  <div className="flex flex-wrap gap-1">
+                                    <Button
+                                      type="button"
+                                      size="sm"
+                                      variant="outline"
+                                      className="h-6 px-2 text-[11px]"
+                                      onClick={() =>
+                                        form.setValue(
+                                          path(index, "xhttp_extra"),
+                                          JSON.stringify(
+                                            {
+                                              xPaddingBytes: "100-1000",
+                                              xmux: {
+                                                maxConcurrency: "16-32",
+                                                cMaxReuseTimes: 0,
+                                              },
+                                            },
+                                            null,
+                                            2
+                                          ) as never,
+                                          { shouldDirty: true }
+                                        )
+                                      }
+                                    >
+                                      Padding + XMUX
+                                    </Button>
+                                    <Button
+                                      type="button"
+                                      size="sm"
+                                      variant="ghost"
+                                      className="h-6 px-2 text-[11px]"
+                                      onClick={() =>
+                                        form.setValue(
+                                          path(index, "xhttp_extra"),
+                                          "{}" as never,
+                                          { shouldDirty: true }
+                                        )
+                                      }
+                                    >
+                                      {"{}"}
+                                    </Button>
+                                  </div>
+                                </div>
                                 <Textarea
                                   rows={5}
+                                  className="font-mono text-xs"
                                   {...form.register(path(index, "xhttp_extra"))}
                                 />
                                 <p className="mt-1 text-xs text-muted-foreground">
@@ -815,11 +862,138 @@ const AccordionInbound: FC<AccordionInboundType> = ({
                             </>
                           )}
                           <div>
-                            <Label className="mb-1 block">
-                              {t("hostsDialog.finalmask")}
-                            </Label>
+                            <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
+                              <Label>{t("hostsDialog.finalmask")}</Label>
+                              <div className="flex flex-wrap gap-1">
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="outline"
+                                  className="h-6 px-2 text-[11px]"
+                                  onClick={() =>
+                                    form.setValue(
+                                      path(index, "finalmask"),
+                                      JSON.stringify(
+                                        {
+                                          udp: [
+                                            {
+                                              type: "salamander",
+                                              settings: { password: "" },
+                                            },
+                                          ],
+                                        },
+                                        null,
+                                        2
+                                      ) as never,
+                                      { shouldDirty: true }
+                                    )
+                                  }
+                                >
+                                  Salamander
+                                </Button>
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="outline"
+                                  className="h-6 px-2 text-[11px]"
+                                  onClick={() =>
+                                    form.setValue(
+                                      path(index, "finalmask"),
+                                      JSON.stringify(
+                                        {
+                                          quicParams: {
+                                            congestion: "bbr",
+                                            udpHop: {
+                                              ports: "20000-30000",
+                                              interval: 30,
+                                            },
+                                          },
+                                        },
+                                        null,
+                                        2
+                                      ) as never,
+                                      { shouldDirty: true }
+                                    )
+                                  }
+                                >
+                                  UDP Hop
+                                </Button>
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="outline"
+                                  className="h-6 px-2 text-[11px]"
+                                  onClick={() =>
+                                    form.setValue(
+                                      path(index, "finalmask"),
+                                      JSON.stringify(
+                                        {
+                                          tcp: [
+                                            {
+                                              type: "fragment",
+                                              settings: {
+                                                packets: "tlshello",
+                                                lengths: ["10-20"],
+                                                delays: ["10-20"],
+                                              },
+                                            },
+                                          ],
+                                        },
+                                        null,
+                                        2
+                                      ) as never,
+                                      { shouldDirty: true }
+                                    )
+                                  }
+                                >
+                                  Fragment
+                                </Button>
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="outline"
+                                  className="h-6 px-2 text-[11px]"
+                                  onClick={() =>
+                                    form.setValue(
+                                      path(index, "finalmask"),
+                                      JSON.stringify(
+                                        {
+                                          tcp: [
+                                            {
+                                              type: "sudoku",
+                                              settings: { password: "" },
+                                            },
+                                          ],
+                                        },
+                                        null,
+                                        2
+                                      ) as never,
+                                      { shouldDirty: true }
+                                    )
+                                  }
+                                >
+                                  Sudoku
+                                </Button>
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="ghost"
+                                  className="h-6 px-2 text-[11px]"
+                                  onClick={() =>
+                                    form.setValue(
+                                      path(index, "finalmask"),
+                                      "{}" as never,
+                                      { shouldDirty: true }
+                                    )
+                                  }
+                                >
+                                  {"{}"}
+                                </Button>
+                              </div>
+                            </div>
                             <Textarea
                               rows={5}
+                              className="font-mono text-xs"
                               {...form.register(path(index, "finalmask"))}
                             />
                             <p className="mt-1 text-xs text-muted-foreground">
@@ -831,7 +1005,45 @@ const AccordionInbound: FC<AccordionInboundType> = ({
                               </p>
                             )}
                           </div>
-                          <p className="text-xs text-gray-500">
+                          <div>
+                            <Label className="mb-1 block">
+                              {t("hostsDialog.echConfigList")}
+                            </Label>
+                            <Input
+                              className="h-9 font-mono text-xs"
+                              placeholder="https://1.1.1.1/dns-query"
+                              error={fieldMessage(
+                                accordionErrors,
+                                index,
+                                "ech_config_list"
+                              )}
+                              {...form.register(path(index, "ech_config_list"))}
+                            />
+                            <p className="mt-1 text-xs text-muted-foreground">
+                              {t("hostsDialog.echConfigListInfo")}
+                            </p>
+                          </div>
+                          <div>
+                            <Label className="mb-1 block">
+                              {t("hostsDialog.pinnedPeerCertSha256")}
+                            </Label>
+                            <Input
+                              className="h-9 font-mono text-xs"
+                              placeholder="e8e2d387fdbffeb38e9c9065cf30a97ee23c0e3d32ee6f78ffae40966befccc9"
+                              error={fieldMessage(
+                                accordionErrors,
+                                index,
+                                "pinned_peer_cert_sha256"
+                              )}
+                              {...form.register(
+                                path(index, "pinned_peer_cert_sha256")
+                              )}
+                            />
+                            <p className="mt-1 text-xs text-muted-foreground">
+                              {t("hostsDialog.pinnedPeerCertSha256Info")}
+                            </p>
+                          </div>
+                          <p className="text-xs text-muted-foreground">
                             {t("hostsDialog.modernXrayCompatibility")}
                           </p>
                         </div>
@@ -891,6 +1103,8 @@ export const HostsDialog: FC = () => {
               host.finalmask == null
                 ? ""
                 : JSON.stringify(host.finalmask, null, 2),
+            ech_config_list: host.ech_config_list ?? "",
+            pinned_peer_cert_sha256: host.pinned_peer_cert_sha256 ?? "",
           })),
         ])
       );
@@ -982,6 +1196,9 @@ export const HostsDialog: FC = () => {
               xhttp_mode: mode,
               xhttp_extra: extra,
               finalmask: mask,
+              ech_config_list: host.ech_config_list?.trim() || null,
+              pinned_peer_cert_sha256:
+                host.pinned_peer_cert_sha256?.trim() || null,
             };
           }),
         ];

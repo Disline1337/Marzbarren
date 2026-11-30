@@ -1,5 +1,7 @@
 import json
 
+from app.models.proxy import resolve_shadowsocks_settings
+
 
 class OutlineConfiguration:
     def __init__(self):
@@ -31,11 +33,12 @@ class OutlineConfiguration:
         if inbound["protocol"] != "shadowsocks":
             return
 
+        method, password = resolve_shadowsocks_settings(inbound, settings)
         outbound = self.make_outbound(
             remark=remark,
             address=address,
             port=inbound["port"],
-            password=settings["password"],
-            method=settings["method"],
+            password=password,
+            method=method,
         )
         self.add_directly(outbound)

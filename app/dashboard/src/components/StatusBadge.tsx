@@ -14,14 +14,18 @@ type UserStatusProps = {
 };
 
 const statusBadgeClass: Record<string, string> = {
-  green: "bg-green-100 text-green-800 dark:bg-green-900/40 dark:text-green-200",
-  gray: "bg-gray-100 text-gray-800 dark:bg-gray-700 dark:text-gray-200",
+  green:
+    "bg-emerald-500/10 text-emerald-700 ring-1 ring-inset ring-emerald-500/25 dark:bg-emerald-500/15 dark:text-emerald-300 dark:ring-emerald-500/30",
+  gray:
+    "bg-slate-500/10 text-slate-700 ring-1 ring-inset ring-slate-500/20 dark:bg-slate-400/15 dark:text-slate-300 dark:ring-slate-400/25",
   orange:
-    "bg-orange-100 text-orange-800 dark:bg-orange-900/40 dark:text-orange-200",
+    "bg-amber-500/10 text-amber-700 ring-1 ring-inset ring-amber-500/25 dark:bg-amber-500/15 dark:text-amber-300 dark:ring-amber-500/30",
   purple:
-    "bg-purple-100 text-purple-800 dark:bg-purple-900/40 dark:text-purple-200",
-  red: "bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-200",
-  primary: "bg-primary/15 text-primary",
+    "bg-violet-500/10 text-violet-700 ring-1 ring-inset ring-violet-500/25 dark:bg-violet-500/15 dark:text-violet-300 dark:ring-violet-500/30",
+  red:
+    "bg-rose-500/10 text-rose-700 ring-1 ring-inset ring-rose-500/25 dark:bg-rose-500/15 dark:text-rose-300 dark:ring-rose-500/30",
+  primary:
+    "bg-primary/10 text-primary ring-1 ring-inset ring-primary/25",
 };
 
 export const StatusBadge: FC<UserStatusProps> = ({
@@ -36,20 +40,20 @@ export const StatusBadge: FC<UserStatusProps> = ({
   const Icon = statusColors[userStatus].icon;
   const color = statusColors[userStatus].statusColor;
   return (
-    <>
+    <div className="inline-flex flex-wrap items-center gap-x-2.5 gap-y-1">
       <span
         className={cn(
-          "inline-flex items-center rounded-full px-3 py-1",
-          compact ? "gap-1" : "gap-2",
+          "inline-flex items-center rounded-full font-medium",
+          compact ? "gap-1 px-2 py-0.5" : "gap-1.5 px-2.5 py-0.5",
           statusBadgeClass[color] || statusBadgeClass.gray
         )}
       >
-        <Icon className={compact ? "h-3 w-3" : "h-4 w-4"} />
+        <Icon className={compact ? "h-3 w-3" : "h-3.5 w-3.5"} />
         {showDetail && (
           <span
             className={cn(
-              "capitalize font-medium tracking-tighter",
-              compact ? "text-[0.7rem] leading-4" : "text-sm leading-5"
+              "capitalize",
+              compact ? "text-[11px] leading-4" : "text-xs leading-5"
             )}
           >
             {userStatus && t(`status.${userStatus}`)}
@@ -58,10 +62,10 @@ export const StatusBadge: FC<UserStatusProps> = ({
         )}
       </span>
       {showDetail && expiryDate && (
-        <span className="ml-2 inline-block text-xs font-medium text-muted-foreground">
+        <span className="text-xs font-medium text-muted-foreground tabular-nums">
           {t(dateInfo.status, { time: dateInfo.time })}
         </span>
       )}
-    </>
+    </div>
   );
 };

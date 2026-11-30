@@ -8,6 +8,7 @@ from app import logger, xray
 from app.db import Session, crud, get_db
 from app.dependencies import get_expired_users_list, get_validated_user, validate_dates
 from app.models.admin import Admin
+from app.models.proxy import ProxyTypes
 from app.models.user import (
     UserCreate,
     UserModify,
@@ -109,13 +110,21 @@ def modify_user(
             )
 
     old_status = dbuser.status
+    had_reload_protocol = any(
+        p.type == ProxyTypes.Hysteria
+        or (
+            p.type == ProxyTypes.Shadowsocks
+            and any(bool(i.get("ss2022_method")) for i in xray.config.inbounds_by_tag.values())
+        )
+        for p in dbuser.proxies
+    )
     dbuser = crud.update_user(db, dbuser, modified_user)
     user = UserResponse.model_validate(dbuser)
 
     if user.status in [UserStatus.active, UserStatus.on_hold]:
-        bg.add_task(xray.operations.update_user, dbuser=dbuser)
+        bg.add_task(xray.operations.update_user, dbuser=dbuser, had_hysteria=had_reload_protocol)
     else:
-        bg.add_task(xray.operations.remove_user, dbuser=dbuser)
+        bg.add_task(xray.operations.remove_user, dbuser=dbuser, has_hysteria=had_reload_protocol)
 
     bg.add_task(report.user_updated, user=user, user_admin=dbuser.admin, by=admin)
 
@@ -146,8 +155,16 @@ def remove_user(
 ):
     """Remove a user"""
     user_admin = Admin.model_validate(dbuser.admin) if dbuser.admin is not None else None
+    has_reload_protocol = any(
+        p.type == ProxyTypes.Hysteria
+        or (
+            p.type == ProxyTypes.Shadowsocks
+            and any(bool(i.get("ss2022_method")) for i in xray.config.inbounds_by_tag.values())
+        )
+        for p in dbuser.proxies
+    )
     crud.remove_user(db, dbuser)
-    bg.add_task(xray.operations.remove_user, dbuser=dbuser)
+    bg.add_task(xray.operations.remove_user, dbuser=dbuser, has_hysteria=has_reload_protocol)
 
     bg.add_task(
         report.user_deleted, username=dbuser.username, user_admin=user_admin, by=admin

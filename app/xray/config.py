@@ -11,7 +11,15 @@ from sqlalchemy import func
 
 from app.db import GetDB
 from app.db import models as db_models
-from app.models.proxy import ProxyTypes, inbound_vless_flow, supports_vless_flow
+from app.models.proxy import (
+    ProxyTypes,
+    inbound_vless_flow,
+    is_ss2022_method,
+    ss2022_user_key,
+    supports_vless_flow,
+    validate_ech_config_list,
+    validate_pinned_peer_cert_sha256,
+)
 from app.models.user import UserStatus
 from app.utils.crypto import get_cert_SANs
 from config import DEBUG, XRAY_EXCLUDE_INBOUND_TAGS, XRAY_FALLBACKS_INBOUND_TAG
@@ -145,6 +153,8 @@ class XRayConfig(dict):
         self.inbounds = []
         self.inbounds_by_protocol = {}
         self.inbounds_by_tag = {}
+        self._last_hysteria_emails = set()
+        self._last_reload_emails = set()
         self._fallbacks_inbound = self.get_inbound(XRAY_FALLBACKS_INBOUND_TAG)
         self._resolve_inbounds()
 
@@ -239,9 +249,21 @@ class XRayConfig(dict):
 
             if not inbound.get('settings'):
                 inbound['settings'] = {}
+            ss2022_method = (
+                inbound['settings'].get('method')
+                if inbound['protocol'] == ProxyTypes.Shadowsocks
+                and is_ss2022_method(inbound['settings'].get('method'))
+                else None
+            )
             if inbound['protocol'] == ProxyTypes.Hysteria:
                 if not inbound['settings'].get('users'):
                     inbound['settings']['users'] = []
+            elif ss2022_method:
+                if 'users' in inbound['settings']:
+                    if not isinstance(inbound['settings'].get('users'), list):
+                        inbound['settings']['users'] = []
+                elif not inbound['settings'].get('clients'):
+                    inbound['settings']['clients'] = []
             elif not inbound['settings'].get('clients'):
                 inbound['settings']['clients'] = []
 
@@ -258,6 +280,9 @@ class XRayConfig(dict):
                 "is_fallback": False,
                 "vless_encryption_required": _vless_encryption_required(inbound),
             }
+            if ss2022_method:
+                settings["ss2022_method"] = ss2022_method
+                settings["ss2022_password"] = _text_setting(inbound['settings'].get('password'))
 
             # port settings
             try:
@@ -295,10 +320,20 @@ class XRayConfig(dict):
                 settings['network'] = 'xhttp' if net in ('xhttp', 'splithttp') else net
                 if method == 'hysteria' or net == 'hysteria':
                     settings['network'] = 'hysteria'
+                    hysteria_settings = stream.get('hysteriaSettings')
+                    if isinstance(hysteria_settings, dict):
+                        udp_idle_timeout = hysteria_settings.get('udpIdleTimeout')
+                        if (
+                            isinstance(udp_idle_timeout, (int, float))
+                            and not isinstance(udp_idle_timeout, bool)
+                            and udp_idle_timeout > 0
+                        ):
+                            settings['udp_idle_timeout'] = udp_idle_timeout
 
                 if security == 'tls':
                     # settings['fp']
                     # settings['alpn']
+                    tls_settings = tls_settings or {}
                     settings['tls'] = 'tls'
                     for certificate in tls_settings.get('certificates', []):
 
@@ -323,19 +358,32 @@ class XRayConfig(dict):
                         first = server_name[0]
                         if isinstance(first, str) and first and first not in settings['sni']:
                             settings['sni'].append(first)
+                    if tls_settings:
+                        fp = tls_settings.get('fingerprint') or tls_settings.get('fp')
+                        if fp:
+                            settings['fp'] = fp
+                        ech_list = validate_ech_config_list(tls_settings.get('echConfigList'))
+                        if ech_list:
+                            settings['ech_config_list'] = ech_list
+                        pinned_sha256 = validate_pinned_peer_cert_sha256(
+                            tls_settings.get('pinnedPeerCertSha256')
+                        )
+                        if pinned_sha256:
+                            settings['pinned_peer_cert_sha256'] = pinned_sha256
                     if inbound['protocol'] == ProxyTypes.Hysteria and tls_settings:
                         alpn = tls_settings.get('alpn')
                         if alpn:
                             settings['alpn'] = ','.join(alpn) if isinstance(alpn, list) else alpn
-                        fp = tls_settings.get('fingerprint') or tls_settings.get('fp')
-                        if fp:
-                            settings['fp'] = fp
                         if 'allowInsecure' in tls_settings:
                             settings['allowinsecure'] = tls_settings['allowInsecure']
 
                 elif security == 'reality':
                     tls_settings = tls_settings or {}
-                    settings['fp'] = 'chrome'
+                    settings['fp'] = (
+                        _text_setting(tls_settings.get('fingerprint'))
+                        or _text_setting(tls_settings.get('fp'))
+                        or 'chrome'
+                    )
                     settings['tls'] = 'reality'
                     settings['sni'] = tls_settings.get('serverNames', [])
                     password = _text_setting(tls_settings.get('password'))
@@ -528,6 +576,8 @@ class XRayConfig(dict):
                     [i for i in row.excluded_inbound_tags.split(',') if i] if row.excluded_inbound_tags else None
                 ))
 
+            hysteria_emails = set()
+            reload_emails = set()
             for proxy_type, rows in grouped_data.items():
 
                 inbounds = self.inbounds_by_protocol.get(proxy_type)
@@ -542,9 +592,28 @@ class XRayConfig(dict):
                             user_id, username, settings, excluded_inbound_tags = row
                             if excluded_inbound_tags and inbound['tag'] in excluded_inbound_tags:
                                 continue
+                            email = f"{user_id}.{username}"
+                            hysteria_emails.add(email)
+                            reload_emails.add(email)
                             users.append({
-                                "email": f"{user_id}.{username}",
+                                "email": email,
                                 "auth": settings["auth"],
+                            })
+                        continue
+
+                    if proxy_type == ProxyTypes.Shadowsocks.value and inbound.get('ss2022_method'):
+                        ss2022_method = inbound['ss2022_method']
+                        target_key = 'users' if 'users' in inbound_config['settings'] else 'clients'
+                        users = inbound_config['settings'].setdefault(target_key, [])
+                        for row in rows:
+                            user_id, username, settings, excluded_inbound_tags = row
+                            if excluded_inbound_tags and inbound['tag'] in excluded_inbound_tags:
+                                continue
+                            email = f"{user_id}.{username}"
+                            reload_emails.add(email)
+                            users.append({
+                                "email": email,
+                                "password": ss2022_user_key(settings["password"], ss2022_method),
                             })
                         continue
 
@@ -581,6 +650,11 @@ class XRayConfig(dict):
                             del client['flow']
 
                         clients.append(client)
+
+            self._last_hysteria_emails = hysteria_emails
+            config._last_hysteria_emails = set(hysteria_emails)
+            self._last_reload_emails = reload_emails
+            config._last_reload_emails = set(reload_emails)
 
         if DEBUG:
             with open('generated_config-debug.json', 'w') as f:

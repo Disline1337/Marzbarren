@@ -301,6 +301,8 @@ class ProxyHost(Base):
     xhttp_mode = Column(String(16), nullable=True)
     xhttp_extra = Column(JSON, nullable=True)
     finalmask = Column(JSON, nullable=True)
+    ech_config_list = Column(Text, nullable=True)
+    pinned_peer_cert_sha256 = Column(Text, nullable=True)
 
 
 class System(Base):

@@ -57,6 +57,31 @@ def _alter_inbound_user(api: XRayAPI, inbound_tag: str, account: Account):
         pass
 
 
+def _is_reload_only_inbound(inbound: dict) -> bool:
+    return inbound.get("protocol") == ProxyTypes.Hysteria or bool(inbound.get("ss2022_method"))
+
+
+def _has_reload_inbounds() -> bool:
+    return any(
+        _is_reload_only_inbound(inbound)
+        for inbound in xray.config.inbounds_by_tag.values()
+    )
+
+
+def _has_ss2022_inbounds() -> bool:
+    return any(
+        bool(inbound.get("ss2022_method"))
+        for inbound in xray.config.inbounds_by_tag.values()
+    )
+
+
+def _email_in_last_reload(email: str) -> bool:
+    return (
+        email in getattr(xray.config, "_last_reload_emails", ())
+        or email in getattr(xray.config, "_last_hysteria_emails", ())
+    )
+
+
 def _reload_cores_for_hysteria():
     config = xray.config.include_db_users()
     xray.core.restart(config)
@@ -65,24 +90,37 @@ def _reload_cores_for_hysteria():
             restart_node(node_id, config)
 
 
-def _dbuser_has_hysteria(dbuser: "DBUser") -> bool:
-    proxies = getattr(dbuser, "proxies", None) or []
+def _dbuser_has_reload_protocol(dbuser: "DBUser") -> bool:
+    try:
+        proxies = getattr(dbuser, "proxies", None) or []
+    except SQLAlchemyError:
+        return False
+    reload_types = {ProxyTypes.Hysteria}
+    if _has_ss2022_inbounds():
+        reload_types.add(ProxyTypes.Shadowsocks)
     if isinstance(proxies, dict):
-        return any(proxy_type == ProxyTypes.Hysteria for proxy_type in proxies)
-    return any(getattr(proxy, "type", None) == ProxyTypes.Hysteria for proxy in proxies)
+        return any(proxy_type in reload_types for proxy_type in proxies)
+    try:
+        return any(getattr(proxy, "type", None) in reload_types for proxy in proxies)
+    except SQLAlchemyError:
+        return False
 
 
 def add_user(dbuser: "DBUser"):
     user = UserResponse.model_validate(dbuser)
     email = f"{dbuser.id}.{dbuser.username}"
-    hysteria_touched = False
+    reload_touched = False
 
     for proxy_type, inbound_tags in user.inbounds.items():
         if proxy_type == ProxyTypes.Hysteria:
-            hysteria_touched = True
+            if inbound_tags:
+                reload_touched = True
             continue
         for inbound_tag in inbound_tags:
             inbound = xray.config.inbounds_by_tag.get(inbound_tag, {})
+            if _is_reload_only_inbound(inbound):
+                reload_touched = True
+                continue
 
             try:
                 proxy_settings = user.proxies[proxy_type].dict(no_obj=True)
@@ -113,41 +151,48 @@ def add_user(dbuser: "DBUser"):
                 if node.connected and node.started:
                     _add_user_to_inbound(node.api, inbound_tag, account)
 
-    if hysteria_touched:
+    if reload_touched and _has_reload_inbounds():
         _reload_cores_for_hysteria()
 
 
-def remove_user(dbuser: "DBUser"):
+def remove_user(dbuser: "DBUser", has_hysteria: bool = None):
     email = f"{dbuser.id}.{dbuser.username}"
-    hysteria_touched = _dbuser_has_hysteria(dbuser)
+    if has_hysteria is None:
+        reload_touched = _email_in_last_reload(email) or _dbuser_has_reload_protocol(dbuser)
+    else:
+        reload_touched = bool(has_hysteria) or _email_in_last_reload(email)
 
     for inbound_tag in xray.config.inbounds_by_tag:
         inbound = xray.config.inbounds_by_tag.get(inbound_tag, {})
-        if inbound.get("protocol") == ProxyTypes.Hysteria:
+        if _is_reload_only_inbound(inbound):
             continue
         _remove_user_from_inbound(xray.api, inbound_tag, email)
         for node in list(xray.nodes.values()):
             if node.connected and node.started:
                 _remove_user_from_inbound(node.api, inbound_tag, email)
 
-    if hysteria_touched:
+    if reload_touched and _has_reload_inbounds():
         _reload_cores_for_hysteria()
 
 
-def update_user(dbuser: "DBUser"):
+def update_user(dbuser: "DBUser", had_hysteria: bool = False):
     user = UserResponse.model_validate(dbuser)
     email = f"{dbuser.id}.{dbuser.username}"
 
     active_inbounds = []
-    hysteria_touched = False
+    reload_touched = bool(had_hysteria) or _email_in_last_reload(email)
     for proxy_type, inbound_tags in user.inbounds.items():
         if proxy_type == ProxyTypes.Hysteria:
-            hysteria_touched = True
-            active_inbounds.extend(inbound_tags)
+            if inbound_tags:
+                reload_touched = True
+                active_inbounds.extend(inbound_tags)
             continue
         for inbound_tag in inbound_tags:
             active_inbounds.append(inbound_tag)
             inbound = xray.config.inbounds_by_tag.get(inbound_tag, {})
+            if _is_reload_only_inbound(inbound):
+                reload_touched = True
+                continue
 
             try:
                 proxy_settings = user.proxies[proxy_type].dict(no_obj=True)
@@ -183,14 +228,14 @@ def update_user(dbuser: "DBUser"):
             continue
         # remove disabled inbounds
         inbound = xray.config.inbounds_by_tag.get(inbound_tag, {})
-        if inbound.get("protocol") == ProxyTypes.Hysteria:
+        if _is_reload_only_inbound(inbound):
             continue
         _remove_user_from_inbound(xray.api, inbound_tag, email)
         for node in list(xray.nodes.values()):
             if node.connected and node.started:
                 _remove_user_from_inbound(node.api, inbound_tag, email)
 
-    if hysteria_touched:
+    if reload_touched and _has_reload_inbounds():
         _reload_cores_for_hysteria()
 
 

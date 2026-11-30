@@ -139,6 +139,8 @@ def add_host(db: Session, inbound_tag: str, host: ProxyHostModify) -> List[Proxy
             xhttp_mode=host.xhttp_mode,
             xhttp_extra=host.xhttp_extra,
             finalmask=host.finalmask,
+            ech_config_list=host.ech_config_list,
+            pinned_peer_cert_sha256=host.pinned_peer_cert_sha256,
         )
     )
     db.commit()
@@ -182,6 +184,8 @@ def update_hosts(db: Session, inbound_tag: str, modified_hosts: List[ProxyHostMo
             xhttp_mode=host.xhttp_mode,
             xhttp_extra=host.xhttp_extra,
             finalmask=host.finalmask,
+            ech_config_list=host.ech_config_list,
+            pinned_peer_cert_sha256=host.pinned_peer_cert_sha256,
         ) for host in modified_hosts
     ]
     db.commit()

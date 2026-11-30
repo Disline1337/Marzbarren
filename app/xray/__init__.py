@@ -68,6 +68,8 @@ def hosts(storage: dict):
                     "xhttp_mode": host.xhttp_mode,
                     "xhttp_extra": None if host.xhttp_extra is None else copy.deepcopy(host.xhttp_extra),
                     "finalmask": None if host.finalmask is None else copy.deepcopy(host.finalmask),
+                    "ech_config_list": host.ech_config_list,
+                    "pinned_peer_cert_sha256": host.pinned_peer_cert_sha256,
                 } for host in inbound_hosts if not host.is_disabled
             ]
 

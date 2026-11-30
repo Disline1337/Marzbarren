@@ -9,20 +9,33 @@ export const Footer: FC<HTMLAttributes<HTMLDivElement>> = ({
 }) => {
   const { version } = useDashboard();
   return (
-    <div
-      className={cn("relative flex w-full flex-row items-center py-0", className)}
+    <footer
+      className={cn(
+        "relative flex w-full flex-row items-center border-t border-border/60 pt-4",
+        className
+      )}
       {...props}
     >
       <p className="inline-block flex-grow text-center text-xs text-muted-foreground">
-        <a className="text-blue-400 hover:underline" href={REPO_URL}>
+        <a
+          className="font-medium text-primary/90 transition-colors hover:text-primary hover:underline"
+          href={REPO_URL}
+          target="_blank"
+          rel="noreferrer"
+        >
           Marzban
         </a>
-        {version ? ` (v${version}), ` : ", "}
+        {version ? ` v${version} · ` : " · "}
         Made with ❤️ in{" "}
-        <a className="text-blue-400 hover:underline" href={ORGANIZATION_URL}>
+        <a
+          className="font-medium text-primary/90 transition-colors hover:text-primary hover:underline"
+          href={ORGANIZATION_URL}
+          target="_blank"
+          rel="noreferrer"
+        >
           Gozargah
         </a>
       </p>
-    </div>
+    </footer>
   );
 };

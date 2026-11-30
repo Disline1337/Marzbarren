@@ -10,7 +10,11 @@ from uuid import UUID
 from jinja2.exceptions import TemplateNotFound
 
 from app.subscription.funcs import get_grpc_gun, get_grpc_multi
-from app.models.proxy import supports_vless_flow, validate_xhttp_extra
+from app.models.proxy import (
+    resolve_shadowsocks_settings,
+    supports_vless_flow,
+    validate_xhttp_extra,
+)
 from app.templates import render_template
 from app.utils.helpers import UUIDEncoder
 from config import (
@@ -90,6 +94,8 @@ class V2rayShareLink(str):
                 keepAlivePeriod=inbound.get("keepAlivePeriod", 0),
                 xmux=inbound.get("xmux", {}),
                 xhttp_extra=xhttp_extra,
+                ech=inbound.get("ech_config_list") or "",
+                pcs=inbound.get("pinned_peer_cert_sha256") or "",
             )
 
         elif inbound["protocol"] == "vless":
@@ -125,6 +131,8 @@ class V2rayShareLink(str):
                 encryption=inbound.get("vless_encryption") or "none",
                 pqv=inbound.get("mldsa65Verify") or "",
                 xhttp_extra=xhttp_extra,
+                ech=inbound.get("ech_config_list") or "",
+                pcs=inbound.get("pinned_peer_cert_sha256") or "",
             )
 
         elif inbound["protocol"] == "trojan":
@@ -158,15 +166,18 @@ class V2rayShareLink(str):
                 keepAlivePeriod=inbound.get("keepAlivePeriod", 0),
                 xmux=inbound.get("xmux", {}),
                 xhttp_extra=xhttp_extra,
+                ech=inbound.get("ech_config_list") or "",
+                pcs=inbound.get("pinned_peer_cert_sha256") or "",
             )
 
         elif inbound["protocol"] == "shadowsocks":
+            ss_method, ss_password = resolve_shadowsocks_settings(inbound, settings)
             link = self.shadowsocks(
                 remark=remark,
                 address=address,
                 port=inbound["port"],
-                password=settings["password"],
-                method=settings["method"],
+                password=ss_password,
+                method=ss_method,
             )
         elif inbound["protocol"] == "hysteria":
             if inbound.get("tls") != "tls":
@@ -182,8 +193,38 @@ class V2rayShareLink(str):
             alpn = inbound.get("alpn")
             if alpn:
                 params["alpn"] = alpn if isinstance(alpn, str) else ",".join(alpn)
+            pinned_sha256 = inbound.get("pinned_peer_cert_sha256")
+            if pinned_sha256:
+                params["pinSHA256"] = str(pinned_sha256).split(",")[0].strip()
+            finalmask = inbound.get("finalmask")
+            if isinstance(finalmask, dict) and finalmask:
+                udp_layers = finalmask.get("udp")
+                if (
+                    isinstance(udp_layers, list)
+                    and len(udp_layers) == 1
+                    and isinstance(udp_layers[0], dict)
+                    and udp_layers[0].get("type") == "salamander"
+                ):
+                    salamander = udp_layers[0].get("settings")
+                    if (
+                        isinstance(salamander, dict)
+                        and salamander.get("password")
+                        and not salamander.get("packetSize")
+                    ):
+                        params["obfs"] = "salamander"
+                        params["obfs-password"] = str(salamander["password"])
+                quic_params = finalmask.get("quicParams")
+                if isinstance(quic_params, dict):
+                    udp_hop = quic_params.get("udpHop")
+                    if isinstance(udp_hop, dict) and udp_hop.get("ports"):
+                        params["mport"] = str(udp_hop["ports"])
+            host = (
+                f"[{address}]"
+                if ":" in address and not (address.startswith("[") and address.endswith("]"))
+                else address
+            )
             query = urlencode(params)
-            link = f"hy2://{auth}@{address}:{inbound['port']}"
+            link = f"hy2://{auth}@{host}:{inbound['port']}"
             if query:
                 link += f"?{query}"
             link += f"#{quote(remark)}"
@@ -223,6 +264,8 @@ class V2rayShareLink(str):
             keepAlivePeriod: int = 0,
             xmux: dict = {},
             xhttp_extra: Optional[dict] = None,
+            ech: str = "",
+            pcs: str = "",
     ):
         payload = {
             "add": address,
@@ -251,6 +294,10 @@ class V2rayShareLink(str):
                 payload["fragment"] = fs
             if ais:
                 payload["allowInsecure"] = 1
+            if ech:
+                payload["ech"] = ech
+            if pcs:
+                payload["pcs"] = pcs
 
         elif tls == "reality":
             payload["sni"] = sni
@@ -318,6 +365,8 @@ class V2rayShareLink(str):
               encryption: str = "none",
               pqv: str = "",
               xhttp_extra: Optional[dict] = None,
+              ech: str = "",
+              pcs: str = "",
               ):
 
         payload = {
@@ -376,6 +425,10 @@ class V2rayShareLink(str):
                 payload["fragment"] = fs
             if ais:
                 payload["allowInsecure"] = 1
+            if ech:
+                payload["ech"] = ech
+            if pcs:
+                payload["pcs"] = pcs
 
         elif tls == "reality":
             payload["sni"] = sni
@@ -423,6 +476,8 @@ class V2rayShareLink(str):
                keepAlivePeriod: int = 0,
                xmux: dict = {},
                xhttp_extra: Optional[dict] = None,
+               ech: str = "",
+               pcs: str = "",
                ):
 
         payload = {
@@ -476,6 +531,10 @@ class V2rayShareLink(str):
                 payload["fragment"] = fs
             if ais:
                 payload["allowInsecure"] = 1
+            if ech:
+                payload["ech"] = ech
+            if pcs:
+                payload["pcs"] = pcs
         elif tls == "reality":
             payload["sni"] = sni
             payload["fp"] = fp
@@ -541,7 +600,14 @@ class V2rayJsonConfig(str):
         return json.dumps(self.config, indent=4, cls=UUIDEncoder)
 
     @staticmethod
-    def tls_config(sni=None, fp=None, alpn=None, ais: bool = False) -> dict:
+    def tls_config(
+        sni=None,
+        fp=None,
+        alpn=None,
+        ais: bool = False,
+        ech_config_list=None,
+        pinned_peer_cert_sha256=None,
+    ) -> dict:
 
         tlsSettings = {}
         if sni is not None:
@@ -554,6 +620,10 @@ class V2rayJsonConfig(str):
         if alpn:
             tlsSettings["alpn"] = [alpn] if not isinstance(
                 alpn, list) else alpn
+        if ech_config_list:
+            tlsSettings["echConfigList"] = ech_config_list
+        if pinned_peer_cert_sha256:
+            tlsSettings["pinnedPeerCertSha256"] = pinned_peer_cert_sha256
 
         tlsSettings["show"] = False
 
@@ -952,6 +1022,8 @@ class V2rayJsonConfig(str):
                             extra_override: bool = False,
                             mldsa65_verify=None,
                             finalmask=None,
+                            ech_config_list=None,
+                            pinned_peer_cert_sha256=None,
                             ) -> dict:
 
         if net == "ws":
@@ -989,7 +1061,14 @@ class V2rayJsonConfig(str):
             network_setting = {}
 
         if tls == "tls":
-            tls_settings = self.tls_config(sni=sni, fp=fp, alpn=alpn, ais=ais)
+            tls_settings = self.tls_config(
+                sni=sni,
+                fp=fp,
+                alpn=alpn,
+                ais=ais,
+                ech_config_list=ech_config_list,
+                pinned_peer_cert_sha256=pinned_peer_cert_sha256,
+            )
         elif tls == "reality":
             tls_settings = self.reality_config(
                 sni=sni, fp=fp, pbk=pbk, sid=sid, spx=spx, mldsa65_verify=mldsa65_verify)
@@ -1056,30 +1135,40 @@ class V2rayJsonConfig(str):
                                                       password=settings['password'])
 
         elif inbound['protocol'] == 'shadowsocks':
+            ss_method, ss_password = resolve_shadowsocks_settings(inbound, settings)
             outbound["settings"] = self.shadowsocks_config(address=address,
                                                            port=port,
-                                                           password=settings['password'],
-                                                           method=settings['method'])
+                                                           password=ss_password,
+                                                           method=ss_method)
 
         elif inbound['protocol'] == 'hysteria':
             if tls != 'tls':
                 return
             alpn = inbound.get('alpn', None)
+            hysteria_settings = {"version": 2, "auth": settings["auth"]}
+            if inbound.get("udp_idle_timeout"):
+                hysteria_settings["udpIdleTimeout"] = inbound["udp_idle_timeout"]
+            stream_settings = {
+                "method": "hysteria",
+                "security": "tls",
+                "tlsSettings": self.tls_config(
+                    sni=inbound.get("sni") or None,
+                    fp=inbound.get("fp") or None,
+                    alpn=alpn.rsplit(sep=",") if isinstance(alpn, str) and alpn else alpn,
+                    ais=inbound.get("ais") or False,
+                    ech_config_list=inbound.get("ech_config_list") or None,
+                    pinned_peer_cert_sha256=inbound.get("pinned_peer_cert_sha256") or None,
+                ),
+                "hysteriaSettings": hysteria_settings,
+            }
+            finalmask = inbound.get("finalmask")
+            if isinstance(finalmask, dict) and finalmask:
+                stream_settings["finalmask"] = copy.deepcopy(finalmask)
             outbound = {
                 "tag": "proxy",
                 "protocol": "hysteria",
                 "settings": {"version": 2, "address": address, "port": int(port)},
-                "streamSettings": {
-                    "method": "hysteria",
-                    "security": "tls",
-                    "tlsSettings": self.tls_config(
-                        sni=inbound.get("sni") or None,
-                        fp=inbound.get("fp") or None,
-                        alpn=alpn.rsplit(sep=",") if isinstance(alpn, str) and alpn else alpn,
-                        ais=inbound.get("ais") or False,
-                    ),
-                    "hysteriaSettings": {"version": 2, "auth": settings["auth"]},
-                },
+                "streamSettings": stream_settings,
             }
             self.add_config(remarks=remark, outbounds=[outbound])
             return
@@ -1114,6 +1203,8 @@ class V2rayJsonConfig(str):
             extra_override=bool(inbound.get("xhttp_extra_override")),
             mldsa65_verify=inbound.get("mldsa65Verify"),
             finalmask=inbound.get("finalmask"),
+            ech_config_list=inbound.get("ech_config_list"),
+            pinned_peer_cert_sha256=inbound.get("pinned_peer_cert_sha256"),
         )
 
         mux_json = json.loads(self.mux_template)

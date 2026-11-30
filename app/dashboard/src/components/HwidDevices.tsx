@@ -181,7 +181,7 @@ export const HwidDevices: FC<HwidDevicesProps> = ({
         </p>
       ) : (
         devices.length > 0 && (
-          <div className="max-h-[280px] overflow-auto">
+          <div className="max-h-[280px] overflow-auto rounded-xl border border-border/80 bg-muted/20">
             <Table>
               <TableHeader>
                 <TableRow>

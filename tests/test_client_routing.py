@@ -397,8 +397,9 @@ class SubscriptionRoutingTests(unittest.TestCase):
             self.db, routing(happ=HappRoutingProfile(enabled=False, direct_sites=["example.com"]))
         )
         untouched = self.fetch("Happ/1.63.1")
+        self.assertEqual(untouched.media_type, "application/json")
         self.assertNotIn("routing", untouched.headers)
-        self.assertNotIn("routing/onadd", self.decoded(untouched))
+        self.assertNotIn("routing/onadd", untouched.body.decode())
         crud.update_client_routing_settings(self.db, routing(happ=enabled_happ()))
         crud.update_client_routing_settings(
             self.db, routing(happ=HappRoutingProfile(enabled=False, direct_sites=["example.com"]))
@@ -503,12 +504,15 @@ class SubscriptionRoutingTests(unittest.TestCase):
         crud.update_client_routing_settings(self.db, routing(mihomo=enabled_mihomo()))
         legacy = yaml.safe_load(self.fetch("Clash/1.18.0").body)
         explicit_legacy = yaml.safe_load(self.fetch("CustomApp/1.0", "clash").body)
-        unknown = self.decoded(self.fetch("UnknownClient/1.0"))
+        unknown_response = self.fetch("UnknownClient/1.0")
+        self.assertEqual(unknown_response.media_type, "application/json")
+        unknown = unknown_response.body.decode()
         for loaded in (legacy, explicit_legacy):
             self.assertEqual(loaded["mode"], "Global")
             self.assertNotIn("geodata-mode", loaded)
         self.assertNotIn("routing/onadd", unknown)
-        self.assertNotIn("routing", self.fetch("UnknownClient/1.0").headers)
+        self.assertIn("outbounds", unknown)
+        self.assertNotIn("routing", unknown_response.headers)
 
     def test_invalid_template_becomes_503_without_template_text(self):
         crud.update_client_routing_settings(self.db, routing(mihomo=enabled_mihomo()))

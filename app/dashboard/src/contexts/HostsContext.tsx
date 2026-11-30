@@ -14,6 +14,8 @@ type HostsSchema = Record<
     xhttp_mode?: string | null;
     xhttp_extra?: Record<string, unknown> | null;
     finalmask?: Record<string, unknown> | null;
+    ech_config_list?: string | null;
+    pinned_peer_cert_sha256?: string | null;
   }[]
 >;
 

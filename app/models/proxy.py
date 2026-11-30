@@ -1,4 +1,5 @@
 import base64
+import hashlib
 import json
 import math
 import re
@@ -384,6 +385,70 @@ def validate_xhttp_extra(value: Optional[dict]) -> Optional[dict]:
 
 _FINALMASK_KEYS = {"tcp", "udp", "quicParams"}
 
+SS2022_KEY_SIZES = {
+    "2022-blake3-aes-128-gcm": 16,
+    "2022-blake3-aes-256-gcm": 32,
+    "2022-blake3-chacha20-poly1305": 32,
+}
+
+_SHA256_HEX_PATTERN = re.compile(r"^[0-9a-fA-F]{64}$")
+
+
+def is_ss2022_method(method: Optional[str]) -> bool:
+    return isinstance(method, str) and method in SS2022_KEY_SIZES
+
+
+def ss2022_user_key(password: str, method: str) -> str:
+    """Return a valid base64 PSK of the exact byte length required by SS-2022."""
+    size = SS2022_KEY_SIZES[method]
+    try:
+        decoded = base64.b64decode(password.encode("ascii"), validate=True)
+        if len(decoded) == size:
+            return password
+    except Exception:
+        pass
+    return base64.b64encode(hashlib.sha256(password.encode("utf-8")).digest()[:size]).decode("ascii")
+
+
+def resolve_shadowsocks_settings(inbound: dict, settings: dict) -> tuple[str, str]:
+    """Return (method, password) for either legacy Shadowsocks or SS-2022 inbounds."""
+    ss_method = inbound.get("ss2022_method")
+    if is_ss2022_method(ss_method):
+        user_psk = ss2022_user_key(settings["password"], ss_method)
+        server_psk = inbound.get("ss2022_password") or ""
+        return ss_method, f"{server_psk}:{user_psk}" if server_psk else user_psk
+    return settings["method"], settings["password"]
+
+
+def validate_ech_config_list(value: Optional[str]) -> Optional[str]:
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        raise ValueError("Invalid ECH config list")
+    cleaned = value.strip()
+    if not cleaned:
+        return None
+    if len(cleaned) > 4096 or any(ord(ch) < 32 or ord(ch) == 127 for ch in cleaned) or any(ch.isspace() for ch in cleaned):
+        raise ValueError("Invalid ECH config list")
+    return cleaned
+
+
+def validate_pinned_peer_cert_sha256(value: Optional[str]) -> Optional[str]:
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        raise ValueError("Invalid pinned peer cert SHA-256")
+    cleaned = value.strip()
+    if not cleaned:
+        return None
+    hashes = []
+    for part in cleaned.split(","):
+        token = part.strip().replace(":", "")
+        if not _SHA256_HEX_PATTERN.match(token):
+            raise ValueError("Invalid pinned peer cert SHA-256")
+        hashes.append(token.lower())
+    return ",".join(hashes)
+
 
 def validate_finalmask(value: Optional[dict]) -> Optional[dict]:
     if value is None:
@@ -442,6 +507,8 @@ class ProxyHost(BaseModel):
     xhttp_mode: Optional[Literal["auto", "packet-up", "stream-up", "stream-one"]] = None
     xhttp_extra: Optional[dict] = None
     finalmask: Optional[dict] = None
+    ech_config_list: Optional[str] = None
+    pinned_peer_cert_sha256: Optional[str] = None
     model_config = ConfigDict(from_attributes=True)
 
     @field_validator("remark", mode="after")
@@ -508,6 +575,16 @@ class ProxyHost(BaseModel):
         if isinstance(value, str) and value.strip() == "":
             return None
         return validate_finalmask(value)
+
+    @field_validator("ech_config_list", mode="before")
+    @classmethod
+    def validate_host_ech_config_list(cls, value):
+        return validate_ech_config_list(value)
+
+    @field_validator("pinned_peer_cert_sha256", mode="before")
+    @classmethod
+    def validate_host_pinned_peer_cert_sha256(cls, value):
+        return validate_pinned_peer_cert_sha256(value)
 
 
 

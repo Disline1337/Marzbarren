@@ -1,6 +1,6 @@
 import {
-  ArrowLongLeftIcon,
-  ArrowLongRightIcon,
+  ChevronLeftIcon,
+  ChevronRightIcon,
 } from "@heroicons/react/24/outline";
 import { Button } from "components/ui/button";
 import {
@@ -24,11 +24,6 @@ export type PaginationType = {
 
 const MINIMAL_PAGE_ITEM_COUNT = 5;
 
-/**
- * Generate numeric page items around current page.
- *   - Always include first and last page
- *   - Add ellipsis if needed
- */
 function generatePageItems(total: number, current: number, width: number) {
   if (width < MINIMAL_PAGE_ITEM_COUNT) {
     throw new Error(
@@ -49,7 +44,6 @@ function generatePageItems(total: number, current: number, width: number) {
   for (let i = 0; i < width; i += 1) {
     items[i] = i + left;
   }
-  // replace non-ending items with placeholders
   if (items[0] > 0) {
     items[0] = 0;
     items[1] = "prev-more";
@@ -92,53 +86,48 @@ export const Pagination: FC = () => {
 
   return (
     <div className="mt-4 flex w-full flex-col items-center justify-between gap-4 md:flex-row md:gap-0">
-      <div className="order-2 md:order-1">
-        <div className="flex flex-row items-center gap-2">
-          <Select
-            value={String(perPage)}
-            onValueChange={handlePageSizeChange}
-          >
-            <SelectTrigger className="h-8 min-w-[60px]">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="10">10</SelectItem>
-              <SelectItem value="20">20</SelectItem>
-              <SelectItem value="30">30</SelectItem>
-            </SelectContent>
-          </Select>
-          <span className="whitespace-nowrap text-sm">{t("itemsPerPage")}</span>
-        </div>
+      <div className="order-2 flex items-center gap-2.5 md:order-1">
+        <Select value={String(perPage)} onValueChange={handlePageSizeChange}>
+          <SelectTrigger className="h-9 w-[72px] rounded-lg">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="10">10</SelectItem>
+            <SelectItem value="20">20</SelectItem>
+            <SelectItem value="30">30</SelectItem>
+          </SelectContent>
+        </Select>
+        <span className="whitespace-nowrap text-xs font-medium text-muted-foreground">
+          {t("itemsPerPage")}
+        </span>
       </div>
 
-      <div className="order-1 flex md:order-2">
+      <div className="order-1 flex flex-wrap items-center justify-center gap-1 md:order-2">
         <Button
           size="sm"
           variant="outline"
-          className="rounded-r-none"
+          className="h-9 px-2.5"
           onClick={changePage.bind(null, page - 1)}
           disabled={page === 0 || noPages === 0}
         >
-          <ArrowLongLeftIcon className="mr-1 h-4 w-4" />
-          {t("previous")}
+          <ChevronLeftIcon className="h-4 w-4" />
+          <span className="hidden sm:inline">{t("previous")}</span>
         </Button>
         {pages.map((pageIndex) => {
           if (typeof pageIndex === "string")
             return (
-              <Button
+              <span
                 key={pageIndex}
-                size="sm"
-                variant="outline"
-                className="rounded-none"
+                className="inline-flex h-9 w-8 items-center justify-center text-xs text-muted-foreground"
               >
-                ...
-              </Button>
+                …
+              </span>
             );
           return (
             <Button
               key={pageIndex}
               size="sm"
-              className="rounded-none"
+              className="h-9 min-w-[36px] px-2.5 tabular-nums"
               variant={(pageIndex as number) === page ? "default" : "outline"}
               onClick={changePage.bind(null, pageIndex)}
             >
@@ -149,12 +138,12 @@ export const Pagination: FC = () => {
         <Button
           size="sm"
           variant="outline"
-          className="rounded-l-none"
+          className="h-9 px-2.5"
           onClick={changePage.bind(null, page + 1)}
           disabled={page + 1 === noPages || noPages === 0}
         >
-          {t("next")}
-          <ArrowLongRightIcon className="ml-1 h-4 w-4" />
+          <span className="hidden sm:inline">{t("next")}</span>
+          <ChevronRightIcon className="h-4 w-4" />
         </Button>
       </div>
     </div>

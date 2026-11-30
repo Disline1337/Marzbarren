@@ -106,11 +106,11 @@ const NodeAccordion: FC<AccordionInboundType> = ({ node, value }) => {
   return (
     <AccordionItem
       value={value}
-      className="w-full rounded border border-gray-200 p-1 dark:border-gray-600"
+      className="w-full rounded-xl border border-border/80 bg-card/50 p-1"
     >
-      <AccordionTrigger className="rounded-sm px-2 py-2 hover:no-underline">
+      <AccordionTrigger className="rounded-lg px-2.5 py-2 hover:no-underline">
         <div className="flex w-full flex-row items-center justify-between gap-2 pr-2">
-          <span className="flex-1 text-left text-sm font-medium text-gray-700 dark:text-gray-300">
+          <span className="flex-1 text-left text-sm font-medium text-foreground">
             {node.name}
           </span>
           <div className="flex flex-row items-center gap-2">
@@ -211,11 +211,11 @@ const AddNodeForm: FC<AddNodeFormType> = ({ resetAccordions, value }) => {
   return (
     <AccordionItem
       value={value}
-      className="w-full rounded border border-gray-200 p-1 dark:border-gray-600"
+      className="w-full rounded-xl border border-border/80 bg-card/50 p-1"
     >
-      <AccordionTrigger className="rounded-sm px-2 py-2 hover:no-underline">
-        <span className="flex flex-1 items-center gap-1 text-left text-sm font-medium text-gray-700 dark:text-gray-300">
-          <HeroIconPlusIcon className="inline-block h-5 w-5 stroke-2" />
+      <AccordionTrigger className="rounded-lg px-2.5 py-2 hover:no-underline">
+        <span className="flex flex-1 items-center gap-1.5 text-left text-sm font-medium text-foreground">
+          <HeroIconPlusIcon className="inline-block h-4 w-4 stroke-2 text-primary" />
           <span>{t("nodes.addNewMarzbanNode")}</span>
         </span>
       </AccordionTrigger>

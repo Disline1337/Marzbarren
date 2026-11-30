@@ -276,7 +276,7 @@ def _project_host(inbound: dict, host: dict, format_variables: dict):
         "sni": sni,
         "host": req_host,
         "tls": inbound["tls"] if host["tls"] is None else host["tls"],
-        "alpn": host["alpn"] if host["alpn"] else None,
+        "alpn": host["alpn"] if host["alpn"] else inbound.get("alpn") or None,
         "path": path,
         "fp": host["fingerprint"] or inbound.get("fp", ""),
         "ais": host["allowinsecure"] or inbound.get("allowinsecure", ""),
@@ -284,6 +284,8 @@ def _project_host(inbound: dict, host: dict, format_variables: dict):
         "fragment_setting": host["fragment_setting"],
         "noise_setting": host["noise_setting"],
         "random_user_agent": host["random_user_agent"],
+        "ech_config_list": host.get("ech_config_list") or inbound.get("ech_config_list") or None,
+        "pinned_peer_cert_sha256": host.get("pinned_peer_cert_sha256") or inbound.get("pinned_peer_cert_sha256") or None,
     })
     if inbound.get("protocol") == "vless":
         projected["vless_encryption"] = encryption if encryption is not None else "none"

@@ -15,7 +15,7 @@ const DialogOverlay = React.forwardRef<
   <DialogPrimitive.Overlay
     ref={ref}
     className={cn(
-      "fixed inset-0 z-50 bg-black/30 backdrop-blur-[10px]",
+      "fixed inset-0 z-50 bg-black/55 backdrop-blur-sm duration-200 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0",
       className
     )}
     {...props}
@@ -31,7 +31,7 @@ const DialogContent = React.forwardRef<
     <DialogOverlay />
     <DialogPrimitive.Content
       ref={ref}
-      className="fixed inset-0 z-50 overflow-y-auto"
+      className="fixed inset-0 z-50 overflow-y-auto data-[state=open]:animate-dialog-in data-[state=closed]:animate-dialog-out"
       {...props}
     >
       <div
@@ -51,12 +51,12 @@ const DialogContent = React.forwardRef<
         />
         <div
           className={cn(
-            "relative my-4 flex w-full max-w-lg flex-col gap-3 rounded-lg border border-border bg-background p-6 shadow-lg",
+            "relative my-4 flex w-full max-w-lg flex-col gap-3 rounded-2xl border border-border/80 bg-card p-6 shadow-2xl",
             className
           )}
         >
           {children}
-          <DialogPrimitive.Close className="absolute right-4 top-4 rounded-sm opacity-70 ring-offset-background transition-opacity hover:opacity-100 focus:outline-none focus:ring-2 focus:ring-ring disabled:pointer-events-none">
+          <DialogPrimitive.Close className="absolute right-4 top-4 rounded-lg p-1.5 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus:outline-none focus:ring-2 focus:ring-ring disabled:pointer-events-none">
             <XMarkIcon className="h-4 w-4" />
             <span className="sr-only">Close</span>
           </DialogPrimitive.Close>

@@ -6,7 +6,11 @@ from app.utils.helpers import UUIDEncoder
 from jinja2.exceptions import TemplateNotFound
 
 from app.subscription.funcs import get_grpc_gun
-from app.models.proxy import legacy_client_cannot_represent, supports_vless_flow
+from app.models.proxy import (
+    legacy_client_cannot_represent,
+    resolve_shadowsocks_settings,
+    supports_vless_flow,
+)
 from app.templates import render_template
 from config import (
     MUX_TEMPLATE,
@@ -337,7 +341,8 @@ class SingBoxConfiguration(str):
             outbound['password'] = settings['password']
 
         elif inbound['protocol'] == 'shadowsocks':
-            outbound['password'] = settings['password']
-            outbound['method'] = settings['method']
+            method, password = resolve_shadowsocks_settings(inbound, settings)
+            outbound['password'] = password
+            outbound['method'] = method
 
         self.add_outbound(outbound)
