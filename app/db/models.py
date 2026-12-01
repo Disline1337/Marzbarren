@@ -397,3 +397,10 @@ class ClientRoutingSettings(Base):
     id = Column(Integer, primary_key=True)
     settings = Column(JSON, nullable=False)
     happ_updated_at = Column(BigInteger, nullable=False)
+
+
+class PanelSettings(Base):
+    __tablename__ = "panel_settings"
+
+    id = Column(Integer, primary_key=True)
+    settings = Column(JSON, nullable=False)

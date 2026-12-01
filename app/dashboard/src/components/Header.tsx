@@ -1,4 +1,5 @@
 import {
+  AdjustmentsHorizontalIcon,
   ArrowLeftOnRectangleIcon,
   Bars3Icon,
   ChartPieIcon,
@@ -159,6 +160,23 @@ export const Header: FC<HeaderProps> = () => {
                   size="icon"
                   variant="ghost"
                   className="h-8 w-8 rounded-lg text-muted-foreground hover:text-foreground"
+                  aria-label={t("header.panelSettings")}
+                  onClick={() => {
+                    useDashboard.setState({ isEditingPanelSettings: true });
+                  }}
+                >
+                  <AdjustmentsHorizontalIcon className="h-4 w-4" />
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent>{t("header.panelSettings")}</TooltipContent>
+            </Tooltip>
+
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  size="icon"
+                  variant="ghost"
+                  className="h-8 w-8 rounded-lg text-muted-foreground hover:text-foreground"
                   aria-label="core settings"
                   onClick={() => {
                     useDashboard.setState({ isEditingCore: true });
@@ -243,6 +261,15 @@ export const Header: FC<HeaderProps> = () => {
                 >
                   <ChartPieIcon className="h-4 w-4 text-muted-foreground" />
                   {t("header.nodesUsage")}
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  className="gap-2.5 text-sm"
+                  onClick={() => {
+                    useDashboard.setState({ isEditingPanelSettings: true });
+                  }}
+                >
+                  <AdjustmentsHorizontalIcon className="h-4 w-4 text-muted-foreground" />
+                  {t("header.panelSettings")}
                 </DropdownMenuItem>
                 <DropdownMenuItem
                   className="gap-2.5 text-sm"

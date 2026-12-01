@@ -7,6 +7,7 @@ import { Header } from "components/Header";
 import { HostsDialog } from "components/HostsDialog";
 import { NodesDialog } from "components/NodesModal";
 import { NodesUsage } from "components/NodesUsage";
+import { PanelSettingsDialog } from "components/PanelSettingsDialog";
 import { QRCodeDialog } from "components/QRCodeDialog";
 import { ResetAllUsageModal } from "components/ResetAllUsageModal";
 import { ResetUserUsageModal } from "components/ResetUserUsageModal";
@@ -44,6 +45,7 @@ export const Dashboard: FC = () => {
         <ResetAllUsageModal />
         <CoreSettingsModal />
         <ClientRoutingDialog />
+        <PanelSettingsDialog />
       </div>
       <div className="mx-auto w-full max-w-[1380px] px-4 pb-6 sm:px-6 lg:px-8">
         <Footer />

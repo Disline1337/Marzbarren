@@ -11,7 +11,7 @@ SYSTEM_ADMIN = Admin(username='system', is_sudo=True, telegram_id=None, discord_
 
 def remove_expired_users():
     with GetDB() as db:
-        deleted_users = crud.autodelete_expired_users(db, USER_AUTODELETE_INCLUDE_LIMITED_ACCOUNTS)
+        deleted_users = crud.autodelete_expired_users(db)
 
         for user in deleted_users:
             report.user_deleted(user.username, SYSTEM_ADMIN,

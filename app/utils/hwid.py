@@ -28,6 +28,7 @@ class HwidCheckResult:
     max_device_reached: bool
     hwid_not_supported: bool
     limit_bypassed: bool
+    newly_registered: bool = False
 
 
 def _header_value(request: Request, name: str) -> Optional[str]:

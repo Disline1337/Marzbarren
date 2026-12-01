@@ -2,7 +2,7 @@ from datetime import datetime as dt
 from typing import Optional
 
 from app import telegram
-from app.db import Session, create_notification_reminder, get_admin_by_id, GetDB
+from app.db import Session, create_notification_reminder, crud, get_admin_by_id, GetDB
 from app.db.models import UserStatus, User
 from app.models.admin import Admin
 from app.models.user import ReminderType, UserResponse
@@ -27,9 +27,20 @@ from config import (
 )
 
 
+def _notify_enabled(field: str, fallback: bool) -> bool:
+    try:
+        with GetDB() as db:
+            stored = crud.get_stored_panel_settings(db)
+            if stored is not None:
+                return bool(getattr(stored, field, fallback))
+    except Exception:
+        pass
+    return bool(fallback)
+
+
 def status_change(
         username: str, status: UserStatus, user: UserResponse, user_admin: Admin = None, by: Admin = None) -> None:
-    if NOTIFY_STATUS_CHANGE:
+    if _notify_enabled("notify_status_change", NOTIFY_STATUS_CHANGE):
         try:
             telegram.report_status_change(username, status, user_admin)
         except Exception:
@@ -49,7 +60,7 @@ def status_change(
 
 
 def user_created(user: UserResponse, user_id: int, by: Admin, user_admin: Admin = None) -> None:
-    if NOTIFY_USER_CREATED:
+    if _notify_enabled("notify_user_created", NOTIFY_USER_CREATED):
         try:
             telegram.report_new_user(
                 user_id=user_id,
@@ -81,7 +92,7 @@ def user_created(user: UserResponse, user_id: int, by: Admin, user_admin: Admin 
 
 
 def user_updated(user: UserResponse, by: Admin, user_admin: Admin = None) -> None:
-    if NOTIFY_USER_UPDATED:
+    if _notify_enabled("notify_user_updated", NOTIFY_USER_UPDATED):
         try:
             telegram.report_user_modification(
                 username=user.username,
@@ -112,7 +123,7 @@ def user_updated(user: UserResponse, by: Admin, user_admin: Admin = None) -> Non
 
 
 def user_deleted(username: str, by: Admin, user_admin: Admin = None) -> None:
-    if NOTIFY_USER_DELETED:
+    if _notify_enabled("notify_user_deleted", NOTIFY_USER_DELETED):
         try:
             telegram.report_user_deletion(username=username, by=by.username, admin=user_admin)
         except Exception:
@@ -125,7 +136,7 @@ def user_deleted(username: str, by: Admin, user_admin: Admin = None) -> None:
 
 
 def user_data_usage_reset(user: UserResponse, by: Admin, user_admin: Admin = None) -> None:
-    if NOTIFY_USER_DATA_USED_RESET:
+    if _notify_enabled("notify_user_data_used_reset", NOTIFY_USER_DATA_USED_RESET):
         try:
             telegram.report_user_usage_reset(
                 username=user.username,
@@ -146,7 +157,7 @@ def user_data_usage_reset(user: UserResponse, by: Admin, user_admin: Admin = Non
 
 
 def user_data_reset_by_next(user: UserResponse, user_admin: Admin = None) -> None:
-    if NOTIFY_USER_DATA_USED_RESET:
+    if _notify_enabled("notify_user_data_used_reset", NOTIFY_USER_DATA_USED_RESET):
         try:
             telegram.report_user_data_reset_by_next(
                 user=user,
@@ -165,7 +176,7 @@ def user_data_reset_by_next(user: UserResponse, user_admin: Admin = None) -> Non
 
 
 def user_subscription_revoked(user: UserResponse, by: Admin, user_admin: Admin = None) -> None:
-    if NOTIFY_USER_SUB_REVOKED:
+    if _notify_enabled("notify_user_sub_revoked", NOTIFY_USER_SUB_REVOKED):
         try:
             telegram.report_user_subscription_revoked(
                 username=user.username,

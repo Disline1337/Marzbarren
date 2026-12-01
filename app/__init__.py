@@ -10,7 +10,7 @@ from fastapi.routing import APIRoute
 
 from config import ALLOWED_ORIGINS, DOCS, XRAY_SUBSCRIPTION_PATH
 
-__version__ = "0.10.1"
+__version__ = "0.11.0"
 
 app = FastAPI(
     title="MarzbanAPI",

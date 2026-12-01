@@ -23,6 +23,7 @@ from app.db.models import (
     NodeUsage,
     NodeUserUsage,
     NotificationReminder,
+    PanelSettings,
     Proxy,
     ProxyHost,
     ProxyInbound,
@@ -42,6 +43,7 @@ from app.models.client_routing import (
     HappRoutingProfile,
     MihomoRoutingProfile,
 )
+from app.models.panel_settings import PanelSettingsResponse, PanelSettingsUpdate
 from app.models.user import (
     ReminderType,
     UserCreate,
@@ -749,24 +751,37 @@ def activate_all_disabled_users(db: Session, admin: Optional[Admin] = None):
 
 
 def autodelete_expired_users(db: Session,
-                             include_limited_users: bool = False) -> List[User]:
+                             include_limited_users: Optional[bool] = None) -> List[User]:
     """
     Deletes expired (optionally also limited) users whose auto-delete time has passed.
 
     Args:
         db (Session): Database session
         include_limited_users (bool, optional): Whether to delete limited users as well.
-            Defaults to False.
+            Defaults to panel setting / config value when omitted.
 
     Returns:
         list[User]: List of deleted users.
     """
+    stored_settings = get_stored_panel_settings(db)
+    if include_limited_users is None:
+        include_limited_users = (
+            stored_settings.user_autodelete_include_limited_accounts
+            if stored_settings is not None
+            else PanelSettingsResponse().user_autodelete_include_limited_accounts
+        )
+    fallback_autodelete_days = (
+        stored_settings.users_autodelete_days
+        if stored_settings is not None
+        else USERS_AUTODELETE_DAYS
+    )
+
     target_status = (
         [UserStatus.expired] if not include_limited_users
         else [UserStatus.expired, UserStatus.limited]
     )
 
-    auto_delete = coalesce(User.auto_delete_in_days, USERS_AUTODELETE_DAYS)
+    auto_delete = coalesce(User.auto_delete_in_days, fallback_autodelete_days)
 
     query = db.query(
         User, auto_delete,  # Use global auto-delete days as fallback
@@ -1739,10 +1754,16 @@ def _check_and_register_hwid_locked(
             limit_bypassed=False,
         )
 
+    stored_settings = get_stored_panel_settings(db)
+    fallback_device_limit = (
+        stored_settings.hwid_fallback_device_limit
+        if stored_settings is not None
+        else HWID_FALLBACK_DEVICE_LIMIT
+    )
     device_limit = (
         dbuser.hwid_device_limit
         if dbuser.hwid_device_limit is not None
-        else HWID_FALLBACK_DEVICE_LIMIT
+        else fallback_device_limit
     )
 
     current_count = len(devices)
@@ -1785,6 +1806,7 @@ def _check_and_register_hwid_locked(
         max_device_reached=False,
         hwid_not_supported=False,
         limit_bypassed=False,
+        newly_registered=True,
     )
 
 
@@ -1853,3 +1875,74 @@ def update_client_routing_settings(db: Session, settings: ClientRoutingUpdate) -
 
     db.refresh(row)
     return _routing_response(row.settings, row.happ_updated_at)
+
+
+_PANEL_SETTINGS_ID = 1
+
+
+def get_stored_panel_settings(db: Session) -> Optional[PanelSettingsResponse]:
+    """Return persisted panel settings if saved, or None when using .env defaults."""
+    from sqlalchemy.exc import SQLAlchemyError
+
+    try:
+        row = db.query(PanelSettings).filter(PanelSettings.id == _PANEL_SETTINGS_ID).one_or_none()
+    except SQLAlchemyError:
+        return None
+    if row is None or not isinstance(row.settings, dict):
+        return None
+    return PanelSettingsResponse.model_validate(row.settings)
+
+
+def get_panel_settings(db: Session) -> PanelSettingsResponse:
+    """Return saved panel settings, falling back to config.py (.env) defaults."""
+    stored = get_stored_panel_settings(db)
+    if stored is not None:
+        return stored
+    return PanelSettingsResponse()
+
+
+def update_panel_settings(db: Session, settings: PanelSettingsUpdate) -> PanelSettingsResponse:
+    """Persist runtime panel settings. Serializes writers with a no-op update."""
+    from sqlalchemy.exc import IntegrityError
+    from sqlalchemy.orm.attributes import flag_modified
+
+    db.query(PanelSettings).filter(PanelSettings.id == _PANEL_SETTINGS_ID).update(
+        {PanelSettings.id: _PANEL_SETTINGS_ID},
+        synchronize_session=False,
+    )
+    row = (
+        db.query(PanelSettings)
+        .populate_existing()
+        .filter(PanelSettings.id == _PANEL_SETTINGS_ID)
+        .one_or_none()
+    )
+    payload = settings.model_dump(mode="json")
+    if row is None:
+        row = PanelSettings(id=_PANEL_SETTINGS_ID, settings=payload)
+        db.add(row)
+        try:
+            db.commit()
+        except IntegrityError:
+            db.rollback()
+            raise
+    else:
+        row.settings = payload
+        flag_modified(row, "settings")
+        db.commit()
+
+    db.refresh(row)
+    return PanelSettingsResponse.model_validate(row.settings)
+
+
+def user_allowed_in_xray(
+    db: Session,
+    dbuser: User,
+    panel_settings: Optional[PanelSettingsResponse] = None,
+) -> bool:
+    """True if this user may be loaded into Xray under current HWID gate settings."""
+    settings = panel_settings if panel_settings is not None else get_panel_settings(db)
+    if not (settings.hwid_enabled and settings.hwid_require_device_for_xray):
+        return True
+    if getattr(dbuser, "hwid_device_limit", None) == 0:
+        return True
+    return count_user_hwid_devices(db, dbuser.id) > 0

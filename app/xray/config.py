@@ -7,9 +7,9 @@ from pathlib import PosixPath
 from typing import Union
 
 import commentjson
-from sqlalchemy import func
+from sqlalchemy import exists, func, or_
 
-from app.db import GetDB
+from app.db import GetDB, crud
 from app.db import models as db_models
 from app.models.proxy import (
     ProxyTypes,
@@ -545,6 +545,7 @@ class XRayConfig(dict):
         config = self.copy()
 
         with GetDB() as db:
+            panel_settings = crud.get_panel_settings(db)
             query = db.query(
                 db_models.User.id,
                 db_models.User.username,
@@ -558,7 +559,15 @@ class XRayConfig(dict):
                 db_models.Proxy.id == db_models.excluded_inbounds_association.c.proxy_id
             ).filter(
                 db_models.User.status.in_([UserStatus.active, UserStatus.on_hold])
-            ).group_by(
+            )
+            if panel_settings.hwid_enabled and panel_settings.hwid_require_device_for_xray:
+                query = query.filter(
+                    or_(
+                        db_models.User.hwid_device_limit == 0,
+                        exists().where(db_models.HwidUserDevice.user_id == db_models.User.id),
+                    )
+                )
+            query = query.group_by(
                 func.lower(db_models.Proxy.type),
                 db_models.User.id,
                 db_models.User.username,

@@ -52,6 +52,7 @@ type DashboardStateType = {
   revokeSubscriptionUser: User | null;
   isEditingCore: boolean;
   isEditingClientRouting: boolean;
+  isEditingPanelSettings: boolean;
   onCreateUser: (isOpen: boolean) => void;
   onEditingUser: (user: User | null) => void;
   onDeletingUser: (user: User | null) => void;
@@ -126,6 +127,7 @@ export const useDashboard = create(
     inbounds: new Map(),
     isEditingCore: false,
     isEditingClientRouting: false,
+    isEditingPanelSettings: false,
     refetchUsers: () => {
       fetchUsers(get().filters);
     },

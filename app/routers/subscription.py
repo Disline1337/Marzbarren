@@ -6,11 +6,13 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Path, Request, Re
 from fastapi.responses import HTMLResponse
 from packaging.version import InvalidVersion, Version
 
+from app import xray
 from app.db import Session, crud, get_db
 from app.dependencies import get_validated_sub, validate_dates
-from app.models.user import SubscriptionUserResponse, UserResponse
+from app.models.panel_settings import PanelSettingsResponse
+from app.models.user import SubscriptionUserResponse, UserResponse, UserStatus
 from app.subscription.routing import apply_happ_json_routing, apply_mihomo_routing, build_routing_link
-from app.subscription.share import encode_title, generate_subscription
+from app.subscription.share import encode_title, generate_inactive_stub_subscription, generate_subscription
 from app.templates import render_template
 from app.utils.hwid import (
     HwidCheckResult,
@@ -20,6 +22,12 @@ from app.utils.hwid import (
 from config import (
     HWID_ENABLED,
     HWID_MAX_DEVICES_ANNOUNCE,
+    HWID_REQUIRE_DEVICE_FOR_XRAY,
+    SUB_DISABLED_STUB_TEXT,
+    SUB_EXPIRED_STUB_TEXT,
+    SUB_HIDE_SETTINGS,
+    SUB_INACTIVE_STUB_ENABLED,
+    SUB_LIMITED_STUB_TEXT,
     SUB_PROFILE_TITLE,
     SUB_SUPPORT_URL,
     SUB_UPDATE_INTERVAL,
@@ -73,18 +81,60 @@ def _client_ip(request: Request) -> Optional[str]:
     return None
 
 
-def _base_subscription_headers(request: Request, user: UserResponse) -> dict:
-    return {
+def _resolve_panel_settings(db: Session) -> PanelSettingsResponse:
+    """Use saved DB settings when present, otherwise honor module-level config defaults."""
+    stored = crud.get_stored_panel_settings(db)
+    if stored is not None:
+        return stored
+    try:
+        update_interval = max(1, min(720, int(str(SUB_UPDATE_INTERVAL).strip())))
+    except (TypeError, ValueError):
+        update_interval = 12
+    return PanelSettingsResponse(
+        hwid_enabled=bool(HWID_ENABLED),
+        hwid_max_devices_announce=str(HWID_MAX_DEVICES_ANNOUNCE or ""),
+        hwid_require_device_for_xray=bool(HWID_REQUIRE_DEVICE_FOR_XRAY),
+        sub_profile_title=str(SUB_PROFILE_TITLE or "Subscription"),
+        sub_support_url=str(SUB_SUPPORT_URL or ""),
+        sub_update_interval=update_interval,
+        sub_hide_settings=bool(SUB_HIDE_SETTINGS),
+        sub_inactive_stub_enabled=bool(SUB_INACTIVE_STUB_ENABLED),
+        sub_expired_stub_text=str(SUB_EXPIRED_STUB_TEXT or "⚠️ У вас закончилась подписка"),
+        sub_limited_stub_text=str(SUB_LIMITED_STUB_TEXT or "⚠️ Закончился лимит трафика"),
+        sub_disabled_stub_text=str(SUB_DISABLED_STUB_TEXT or "⛔ Подписка отключена"),
+        use_custom_json_default=bool(USE_CUSTOM_JSON_DEFAULT),
+        use_custom_json_for_happ=bool(USE_CUSTOM_JSON_FOR_HAPP),
+        use_custom_json_for_v2rayng=bool(USE_CUSTOM_JSON_FOR_V2RAYNG),
+        use_custom_json_for_v2rayn=bool(USE_CUSTOM_JSON_FOR_V2RAYN),
+        use_custom_json_for_streisand=bool(USE_CUSTOM_JSON_FOR_STREISAND),
+    )
+
+
+def _base_subscription_headers(
+    request: Request,
+    user: UserResponse,
+    panel: Optional[PanelSettingsResponse] = None,
+) -> dict:
+    support_url = panel.sub_support_url if panel is not None else SUB_SUPPORT_URL
+    profile_title = panel.sub_profile_title if panel is not None else SUB_PROFILE_TITLE
+    update_interval = str(panel.sub_update_interval) if panel is not None else SUB_UPDATE_INTERVAL
+    hide_settings = panel.sub_hide_settings if panel is not None else SUB_HIDE_SETTINGS
+
+    headers = {
         "content-disposition": f'attachment; filename="{user.username}"',
         "profile-web-page-url": str(request.url),
-        "support-url": SUB_SUPPORT_URL,
-        "profile-title": encode_title(SUB_PROFILE_TITLE),
-        "profile-update-interval": SUB_UPDATE_INTERVAL,
+        "support-url": support_url,
+        "profile-title": encode_title(profile_title),
+        "profile-update-interval": update_interval,
         "subscription-userinfo": "; ".join(
             f"{key}={val}"
             for key, val in get_subscription_user_info(user).items()
         ),
     }
+    if hide_settings:
+        headers["hide-settings"] = "1"
+    return headers
+
 
 def prefers_html(request: Request) -> bool:
     """True only when the client prefers an HTML document, not when text/html is merely listed."""
@@ -100,12 +150,84 @@ def _valid_support_url(url: Optional[str]) -> str:
     return cleaned
 
 
-def subscription_page(request: Request, db: Session, dbuser, user: UserResponse) -> HTMLResponse:
+def _inactive_stub_message(user: UserResponse, panel: PanelSettingsResponse) -> Optional[str]:
+    if not panel.sub_inactive_stub_enabled:
+        return None
+    status = user.status
+    if status == UserStatus.expired:
+        return panel.sub_expired_stub_text or "⚠️ У вас закончилась подписка"
+    if status == UserStatus.limited:
+        return panel.sub_limited_stub_text or "⚠️ Закончился лимит трафика"
+    if status == UserStatus.disabled:
+        return panel.sub_disabled_stub_text or "⛔ Подписка отключена"
+    return None
+
+
+def _resolve_inactive_format(user_agent: str, panel: PanelSettingsResponse) -> tuple[str, str, bool]:
+    if _CLASH_META_AGENT.match(user_agent):
+        return "clash-meta", "text/yaml", False
+    if re.match(r'^([Cc]lash|[Ss]tash)', user_agent):
+        return "clash", "text/yaml", False
+    if re.match(r'^(SFA|SFI|SFM|SFT|[Kk]aring|[Hh]iddify[Nn]ext)', user_agent):
+        return "sing-box", "application/json", False
+    if re.match(r'^(SS|SSR|SSD|SSS|Outline|Shadowsocks|SSconf)', user_agent):
+        return "outline", "application/json", False
+    if (panel.use_custom_json_default or panel.use_custom_json_for_v2rayn) and re.match(r'^v2rayN/(\d+\.\d+)', user_agent):
+        version_str = re.match(r'^v2rayN/(\d+\.\d+)', user_agent).group(1)
+        if Version(version_str) >= Version("6.40"):
+            return "v2ray-json", "application/json", False
+        return "v2ray", "text/plain", True
+    if (panel.use_custom_json_default or panel.use_custom_json_for_v2rayng) and re.match(r'^v2rayNG/(\d+\.\d+\.\d+)', user_agent):
+        version_str = re.match(r'^v2rayNG/(\d+\.\d+\.\d+)', user_agent).group(1)
+        if Version(version_str) >= Version("1.8.18"):
+            return "v2ray-json", "application/json", False
+        return "v2ray", "text/plain", True
+    if re.match(r'^[Ss]treisand', user_agent):
+        if panel.use_custom_json_default or panel.use_custom_json_for_streisand:
+            return "v2ray-json", "application/json", False
+        return "v2ray", "text/plain", True
+    if _HAPP_VERSION.match(user_agent) or _INCY_AGENT.match(user_agent):
+        if _happ_prefers_json(user_agent):
+            return "v2ray-json", "application/json", False
+        return "v2ray", "text/plain", True
+    if panel.use_custom_json_default:
+        return "v2ray-json", "application/json", False
+    return "v2ray", "text/plain", True
+
+
+def _inactive_stub_response(
+    message: str,
+    config_format: str,
+    media_type: str,
+    as_base64: bool,
+    response_headers: dict,
+) -> Response:
+    headers = dict(response_headers)
+    if "announce" not in headers:
+        headers["announce"] = encode_title(message)
+    conf = generate_inactive_stub_subscription(
+        message=message,
+        config_format=config_format,
+        as_base64=as_base64,
+    )
+    return Response(content=conf, media_type=media_type, headers=headers)
+
+
+def subscription_page(
+    request: Request,
+    db: Session,
+    dbuser,
+    user: UserResponse,
+    panel: Optional[PanelSettingsResponse] = None,
+) -> HTMLResponse:
     """Browser info page. Proxy links stay hidden unless this request passes the device check."""
+    panel = panel if panel is not None else _resolve_panel_settings(db)
     links_hidden = False
-    if HWID_ENABLED:
+    if _inactive_stub_message(user, panel) is not None:
+        user.links = []
+    if panel.hwid_enabled:
         try:
-            enforce_hwid(request, db, dbuser)
+            enforce_hwid(request, db, dbuser, panel=panel)
         except HTTPException:
             user.links = []
             links_hidden = True
@@ -115,10 +237,10 @@ def subscription_page(request: Request, db: Session, dbuser, user: UserResponse)
             {
                 "user": user,
                 "links_hidden": links_hidden,
-                "profile_title": SUB_PROFILE_TITLE,
-                "support_url": _valid_support_url(SUB_SUPPORT_URL),
+                "profile_title": panel.sub_profile_title,
+                "support_url": _valid_support_url(panel.sub_support_url),
                 "subscription_url": str(request.url),
-                "hwid_enabled": HWID_ENABLED,
+                "hwid_enabled": panel.hwid_enabled,
             },
         )
     )
@@ -128,13 +250,15 @@ def enforce_hwid(
     request: Request,
     db: Session,
     dbuser,
+    panel: Optional[PanelSettingsResponse] = None,
 ) -> Optional[HwidCheckResult]:
     """
     Run HWID check when enabled. Returns result on success, raises 404 with
     Remnawave-compatible headers when the device is not allowed.
     Returns None when HWID feature is disabled.
     """
-    if not HWID_ENABLED:
+    panel = panel if panel is not None else _resolve_panel_settings(db)
+    if not panel.hwid_enabled:
         return None
 
     hwid_headers = extract_hwid_headers(request)
@@ -149,15 +273,30 @@ def enforce_hwid(
         raise HTTPException(
             status_code=404,
             detail="Not Found",
-            headers=hwid_response_headers(result, announce=HWID_MAX_DEVICES_ANNOUNCE),
+            headers=hwid_response_headers(result, announce=panel.hwid_max_devices_announce),
         )
+
+    if (
+        result.newly_registered
+        and panel.hwid_require_device_for_xray
+        and getattr(dbuser, "status", None) in (UserStatus.active, UserStatus.on_hold)
+    ):
+        ops = getattr(xray, "operations", None)
+        if ops is not None and hasattr(ops, "add_user"):
+            ops.add_user(dbuser)
+
     return result
 
 
-def merge_hwid_headers(response_headers: dict, hwid_result: Optional[HwidCheckResult]) -> dict:
+def merge_hwid_headers(
+    response_headers: dict,
+    hwid_result: Optional[HwidCheckResult],
+    panel: Optional[PanelSettingsResponse] = None,
+) -> dict:
     if hwid_result is None:
         return response_headers
-    response_headers.update(hwid_response_headers(hwid_result, announce=HWID_MAX_DEVICES_ANNOUNCE))
+    announce = panel.hwid_max_devices_announce if panel is not None else HWID_MAX_DEVICES_ANNOUNCE
+    response_headers.update(hwid_response_headers(hwid_result, announce=announce))
     return response_headers
 
 
@@ -260,17 +399,24 @@ def user_subscription(
 ):
     """Provides a subscription link based on the user agent (Clash, V2Ray, etc.)."""
     user: UserResponse = UserResponse.model_validate(dbuser)
+    panel = _resolve_panel_settings(db)
 
     if prefers_html(request):
-        return subscription_page(request, db, dbuser, user)
+        return subscription_page(request, db, dbuser, user, panel=panel)
 
-    hwid_result = enforce_hwid(request, db, dbuser)
+    hwid_result = enforce_hwid(request, db, dbuser, panel=panel)
     crud.update_user_sub(db, dbuser, user_agent)
 
     response_headers = merge_hwid_headers(
-        _base_subscription_headers(request, user),
+        _base_subscription_headers(request, user, panel=panel),
         hwid_result,
+        panel=panel,
     )
+
+    stub_message = _inactive_stub_message(user, panel)
+    if stub_message is not None:
+        fmt, media_type, as_b64 = _resolve_inactive_format(user_agent, panel)
+        return _inactive_stub_response(stub_message, fmt, media_type, as_b64, response_headers)
 
     routed = _happ_link_response(db, user, user_agent, response_headers, prefer_json=True)
     if routed is not None:
@@ -292,7 +438,7 @@ def user_subscription(
         conf = generate_subscription(user=user, config_format="outline", as_base64=False, reverse=False)
         return Response(content=conf, media_type="application/json", headers=response_headers)
 
-    elif (USE_CUSTOM_JSON_DEFAULT or USE_CUSTOM_JSON_FOR_V2RAYN) and re.match(r'^v2rayN/(\d+\.\d+)', user_agent):
+    elif (panel.use_custom_json_default or panel.use_custom_json_for_v2rayn) and re.match(r'^v2rayN/(\d+\.\d+)', user_agent):
         version_str = re.match(r'^v2rayN/(\d+\.\d+)', user_agent).group(1)
         if Version(version_str) >= Version("6.40"):
             conf = generate_subscription(user=user, config_format="v2ray-json", as_base64=False, reverse=False)
@@ -301,7 +447,7 @@ def user_subscription(
             conf = generate_subscription(user=user, config_format="v2ray", as_base64=True, reverse=False)
             return Response(content=conf, media_type="text/plain", headers=response_headers)
 
-    elif (USE_CUSTOM_JSON_DEFAULT or USE_CUSTOM_JSON_FOR_V2RAYNG) and re.match(r'^v2rayNG/(\d+\.\d+\.\d+)', user_agent):
+    elif (panel.use_custom_json_default or panel.use_custom_json_for_v2rayng) and re.match(r'^v2rayNG/(\d+\.\d+\.\d+)', user_agent):
         version_str = re.match(r'^v2rayNG/(\d+\.\d+\.\d+)', user_agent).group(1)
         if Version(version_str) >= Version("1.8.29"):
             conf = generate_subscription(user=user, config_format="v2ray-json", as_base64=False, reverse=False)
@@ -314,14 +460,14 @@ def user_subscription(
             return Response(content=conf, media_type="text/plain", headers=response_headers)
 
     elif re.match(r'^[Ss]treisand', user_agent):
-        if USE_CUSTOM_JSON_DEFAULT or USE_CUSTOM_JSON_FOR_STREISAND:
+        if panel.use_custom_json_default or panel.use_custom_json_for_streisand:
             conf = generate_subscription(user=user, config_format="v2ray-json", as_base64=False, reverse=False)
             return Response(content=conf, media_type="application/json", headers=response_headers)
         else:
             conf = generate_subscription(user=user, config_format="v2ray", as_base64=True, reverse=False)
             return Response(content=conf, media_type="text/plain", headers=response_headers)
 
-    elif (USE_CUSTOM_JSON_DEFAULT or USE_CUSTOM_JSON_FOR_HAPP) and (
+    elif (panel.use_custom_json_default or panel.use_custom_json_for_happ) and (
         _HAPP_VERSION.match(user_agent) or _INCY_AGENT.match(user_agent)
     ):
         if _happ_prefers_json(user_agent):
@@ -331,7 +477,7 @@ def user_subscription(
         return Response(content=conf, media_type="text/plain", headers=response_headers)
 
     else:
-        if USE_CUSTOM_JSON_DEFAULT:
+        if panel.use_custom_json_default:
             conf = generate_subscription(user=user, config_format="v2ray-json", as_base64=False, reverse=False)
             return Response(content=conf, media_type="application/json", headers=response_headers)
         conf = generate_subscription(user=user, config_format="v2ray", as_base64=True, reverse=False)
@@ -376,21 +522,33 @@ def user_subscription_with_client_type(
 ):
     """Provides a subscription link based on the specified client type (e.g., Clash, V2Ray)."""
     user: UserResponse = UserResponse.model_validate(dbuser)
+    panel = _resolve_panel_settings(db)
 
-    hwid_result = enforce_hwid(request, db, dbuser)
+    hwid_result = enforce_hwid(request, db, dbuser, panel=panel)
     crud.update_user_sub(db, dbuser, user_agent)
 
     response_headers = merge_hwid_headers(
-        _base_subscription_headers(request, user),
+        _base_subscription_headers(request, user, panel=panel),
         hwid_result,
+        panel=panel,
     )
+
+    config = client_config.get(client_type)
+    stub_message = _inactive_stub_message(user, panel)
+    if stub_message is not None:
+        return _inactive_stub_response(
+            stub_message,
+            config["config_format"],
+            config["media_type"],
+            config["as_base64"],
+            response_headers,
+        )
 
     if client_type == "v2ray":
         routed = _happ_link_response(db, user, user_agent, response_headers)
         if routed is not None:
             return routed
 
-    config = client_config.get(client_type)
     conf = generate_subscription(user=user,
                                  config_format=config["config_format"],
                                  as_base64=config["as_base64"],

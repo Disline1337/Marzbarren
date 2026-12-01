@@ -1,13 +1,30 @@
-from fastapi import APIRouter, Depends, HTTPException, Path
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Path
 
+from app import xray
 from app.db import Session, crud, get_db
 from app.dependencies import get_validated_user
 from app.models.admin import Admin
 from app.models.hwid import HwidDeviceCreate, HwidDeviceListResponse, HwidDeviceResponse
-from app.models.user import UserResponse
+from app.models.user import UserResponse, UserStatus
 from app.utils import responses
 
 router = APIRouter(tags=["HWID"], prefix="/api", responses={401: responses._401})
+
+
+def _sync_user_after_hwid_change(db: Session, dbuser, bg: BackgroundTasks) -> None:
+    ops = getattr(xray, "operations", None)
+    if ops is None:
+        return
+    panel = crud.get_panel_settings(db)
+    if not (panel.hwid_enabled and panel.hwid_require_device_for_xray):
+        return
+    if getattr(dbuser, "hwid_device_limit", None) == 0:
+        return
+    if crud.count_user_hwid_devices(db, dbuser.id) > 0:
+        if getattr(dbuser, "status", None) in (UserStatus.active, UserStatus.on_hold):
+            bg.add_task(ops.add_user, dbuser=dbuser)
+    else:
+        bg.add_task(ops.remove_user, dbuser=dbuser)
 
 
 def _device_to_response(device, username: str = None) -> HwidDeviceResponse:
@@ -49,6 +66,7 @@ def list_user_hwid_devices(
 )
 def create_user_hwid_device(
     body: HwidDeviceCreate,
+    bg: BackgroundTasks,
     dbuser: UserResponse = Depends(get_validated_user),
     db: Session = Depends(get_db),
     admin: Admin = Depends(Admin.get_current),
@@ -67,6 +85,7 @@ def create_user_hwid_device(
         device_model=body.device_model,
         user_agent=body.user_agent,
     )
+    _sync_user_after_hwid_change(db, dbuser, bg)
     return _device_to_response(device, dbuser.username)
 
 
@@ -75,6 +94,7 @@ def create_user_hwid_device(
     responses={403: responses._403, 404: responses._404},
 )
 def delete_user_hwid_device(
+    bg: BackgroundTasks,
     hwid: str = Path(..., min_length=10, max_length=64),
     dbuser: UserResponse = Depends(get_validated_user),
     db: Session = Depends(get_db),
@@ -83,6 +103,7 @@ def delete_user_hwid_device(
     """Delete a single HWID device for a user."""
     if not crud.delete_user_hwid_device(db, dbuser.id, hwid):
         raise HTTPException(status_code=404, detail="Device not found")
+    _sync_user_after_hwid_change(db, dbuser, bg)
     return {"detail": "Device deleted"}
 
 
@@ -91,10 +112,12 @@ def delete_user_hwid_device(
     responses={403: responses._403, 404: responses._404},
 )
 def delete_all_user_hwid_devices(
+    bg: BackgroundTasks,
     dbuser: UserResponse = Depends(get_validated_user),
     db: Session = Depends(get_db),
     admin: Admin = Depends(Admin.get_current),
 ):
     """Delete all HWID devices for a user."""
     count = crud.delete_all_user_hwid_devices(db, dbuser.id)
+    _sync_user_after_hwid_change(db, dbuser, bg)
     return {"detail": f"Deleted {count} device(s)", "count": count}

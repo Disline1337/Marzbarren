@@ -131,16 +131,22 @@ NOTIFY_DAYS_LEFT = config(
 
 DISABLE_RECORDING_NODE_USAGE = config("DISABLE_RECORDING_NODE_USAGE", cast=bool, default=False)
 
-# headers: profile-update-interval, support-url, profile-title
+# headers: profile-update-interval, support-url, profile-title, hide-settings
 SUB_UPDATE_INTERVAL = config("SUB_UPDATE_INTERVAL", default="12")
 SUB_SUPPORT_URL = config("SUB_SUPPORT_URL", default="https://t.me/")
 SUB_PROFILE_TITLE = config("SUB_PROFILE_TITLE", default="Subscription")
+SUB_HIDE_SETTINGS = config("SUB_HIDE_SETTINGS", default=True, cast=bool)
+SUB_INACTIVE_STUB_ENABLED = config("SUB_INACTIVE_STUB_ENABLED", default=True, cast=bool)
+SUB_EXPIRED_STUB_TEXT = config("SUB_EXPIRED_STUB_TEXT", default="⚠️ У вас закончилась подписка")
+SUB_LIMITED_STUB_TEXT = config("SUB_LIMITED_STUB_TEXT", default="⚠️ Закончился лимит трафика")
+SUB_DISABLED_STUB_TEXT = config("SUB_DISABLED_STUB_TEXT", default="⛔ Подписка отключена")
 
 # HWID device limit (Remnawave / Happ compatible)
 # On by default; subscription clients must send x-hwid (unless user limit is 0).
 HWID_ENABLED = config("HWID_ENABLED", default=True, cast=bool)
 HWID_FALLBACK_DEVICE_LIMIT = config("HWID_FALLBACK_DEVICE_LIMIT", default=5, cast=int)
 HWID_MAX_DEVICES_ANNOUNCE = config("HWID_MAX_DEVICES_ANNOUNCE", default="")
+HWID_REQUIRE_DEVICE_FOR_XRAY = config("HWID_REQUIRE_DEVICE_FOR_XRAY", default=False, cast=bool)
 
 # discord webhook log
 DISCORD_WEBHOOK_URL = config("DISCORD_WEBHOOK_URL", default="")

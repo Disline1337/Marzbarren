@@ -1,15 +1,19 @@
 import base64
 import copy
+import json
 import random
 import secrets
 from collections import defaultdict
 from datetime import datetime as dt
 from datetime import timedelta
 from typing import TYPE_CHECKING, List, Literal, Union
+from urllib.parse import quote
 
+import yaml
 from jdatetime import date as jd
 
 from app import xray
+from app.templates import render_template
 from app.utils.system import get_public_ip, get_public_ipv6, readable_size
 
 from . import *
@@ -23,6 +27,8 @@ from config import (
     EXPIRED_STATUS_TEXT,
     LIMITED_STATUS_TEXT,
     ONHOLD_STATUS_TEXT,
+    SINGBOX_SUBSCRIPTION_TEMPLATE,
+    V2RAY_SUBSCRIPTION_TEMPLATE,
 )
 
 SERVER_IP = get_public_ip()
@@ -128,6 +134,64 @@ def generate_subscription(
 
     if as_base64:
         config = base64.b64encode(config.encode()).decode()
+
+    return config
+
+
+def generate_inactive_stub_subscription(
+        message: str,
+        config_format: Literal["v2ray", "clash-meta", "clash", "sing-box", "outline", "v2ray-json"],
+        as_base64: bool,
+) -> str:
+    """Return a direct-only stub subscription displaying a notice for inactive accounts."""
+    remark = (message or "Subscription expired").strip()
+
+    if config_format == "v2ray-json":
+        cfg = json.loads(render_template(V2RAY_SUBSCRIPTION_TEMPLATE))
+        cfg["remarks"] = remark
+        cfg["outbounds"] = [{"tag": "direct", "protocol": "freedom", "settings": {}}]
+        cfg["routing"] = {
+            "domainStrategy": "AsIs",
+            "rules": [
+                {
+                    "type": "field",
+                    "port": "0-65535",
+                    "outboundTag": "direct",
+                }
+            ],
+        }
+        config = json.dumps([cfg], indent=4, ensure_ascii=False)
+    elif config_format in ("clash-meta", "clash"):
+        data = {
+            "mode": "rule",
+            "proxies": [],
+            "proxy-groups": [
+                {
+                    "name": remark,
+                    "type": "select",
+                    "proxies": ["DIRECT"],
+                }
+            ],
+            "rules": ["MATCH,DIRECT"],
+        }
+        config = yaml.safe_dump(data, allow_unicode=True, sort_keys=False)
+    elif config_format == "sing-box":
+        cfg = json.loads(render_template(SINGBOX_SUBSCRIPTION_TEMPLATE))
+        cfg["outbounds"] = [{"type": "direct", "tag": remark}]
+        cfg["route"] = {"final": remark}
+        config = json.dumps(cfg, indent=4, ensure_ascii=False)
+    elif config_format == "outline":
+        config = json.dumps({"error": {"message": remark}}, ensure_ascii=False)
+    elif config_format == "v2ray":
+        config = (
+            "vless://00000000-0000-0000-0000-000000000000@127.0.0.1:443"
+            f"?encryption=none&security=none&type=tcp#{quote(remark)}"
+        )
+    else:
+        raise ValueError(f'Unsupported format "{config_format}"')
+
+    if as_base64:
+        config = base64.b64encode(config.encode("utf-8")).decode("ascii")
 
     return config
 

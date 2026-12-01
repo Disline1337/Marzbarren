@@ -62,6 +62,22 @@ def _restart_target_node(node_id: int):
         restart_node(node_id, config)
 
 
+def sync_all_cores():
+    config = xray.config.include_db_users()
+    xray.core.restart(config)
+    for node_id, node in list(xray.nodes.items()):
+        if node.connected and node.started:
+            restart_node(node_id, config)
+
+
+def _is_user_allowed_in_xray(dbuser: "DBUser") -> bool:
+    try:
+        with GetDB() as db:
+            return crud.user_allowed_in_xray(db, dbuser)
+    except Exception:
+        return True
+
+
 @threaded_function
 def _add_user_to_inbound(
     api: XRayAPI,
@@ -219,6 +235,8 @@ def _build_account(proxy_type: ProxyTypes, inbound: dict, email: str, user: User
 
 
 def add_user(dbuser: "DBUser"):
+    if not _is_user_allowed_in_xray(dbuser):
+        return
     user = UserResponse.model_validate(dbuser)
     email = f"{dbuser.id}.{dbuser.username}"
     main_fallback = _make_once(_restart_main_core)
@@ -292,6 +310,9 @@ def remove_user(dbuser: "DBUser", has_hysteria: bool = None):
 
 
 def update_user(dbuser: "DBUser", had_hysteria: bool = False):
+    if not _is_user_allowed_in_xray(dbuser):
+        remove_user(dbuser, has_hysteria=had_hysteria)
+        return
     user = UserResponse.model_validate(dbuser)
     email = f"{dbuser.id}.{dbuser.username}"
 
