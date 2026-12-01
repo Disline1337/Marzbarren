@@ -1,5 +1,6 @@
+import threading
 from functools import lru_cache
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Callable, Optional
 
 from sqlalchemy.exc import SQLAlchemyError
 
@@ -7,11 +8,16 @@ from app import logger, xray
 from app.db import GetDB, crud
 from app.models.node import NodeStatus
 from app.models.user import UserResponse
-from app.models.proxy import ProxyTypes, inbound_vless_flow, supports_vless_flow
+from app.models.proxy import (
+    ProxyTypes,
+    inbound_vless_flow,
+    ss2022_user_key,
+    supports_vless_flow,
+)
 from app.utils.concurrency import threaded_function
 from app.xray.node import XRayNode
 from xray_api import XRay as XRayAPI
-from xray_api.types.account import Account, XTLSFlows
+from xray_api.types.account import Account, Shadowsocks2022Account, XTLSFlows
 
 if TYPE_CHECKING:
     from app.db import User as DBUser
@@ -29,43 +35,103 @@ def get_tls():
         }
 
 
+def _make_once(fn: Callable[[], None]) -> Callable[[], None]:
+    lock = threading.Lock()
+    called = False
+
+    def wrapper():
+        nonlocal called
+        with lock:
+            if called:
+                return
+            called = True
+        fn()
+
+    return wrapper
+
+
+def _restart_main_core():
+    config = xray.config.include_db_users()
+    xray.core.restart(config)
+
+
+def _restart_target_node(node_id: int):
+    node = xray.nodes.get(node_id)
+    if node and node.connected and node.started:
+        config = xray.config.include_db_users()
+        restart_node(node_id, config)
+
+
 @threaded_function
-def _add_user_to_inbound(api: XRayAPI, inbound_tag: str, account: Account):
+def _add_user_to_inbound(
+    api: XRayAPI,
+    inbound_tag: str,
+    account: Account,
+    on_fallback: Optional[Callable[[], None]] = None,
+):
     try:
         api.add_inbound_user(tag=inbound_tag, user=account, timeout=30)
     except (xray.exc.EmailExistsError, xray.exc.ConnectionError):
         pass
+    except xray.exc.UnknownError as exc:
+        if on_fallback is not None:
+            logger.warning(
+                f"gRPC add_inbound_user on '{inbound_tag}' failed ({exc.details}); falling back to core restart"
+            )
+            on_fallback()
 
 
 @threaded_function
-def _remove_user_from_inbound(api: XRayAPI, inbound_tag: str, email: str):
+def _remove_user_from_inbound(
+    api: XRayAPI,
+    inbound_tag: str,
+    email: str,
+    on_fallback: Optional[Callable[[], None]] = None,
+):
     try:
         api.remove_inbound_user(tag=inbound_tag, email=email, timeout=30)
     except (xray.exc.EmailNotFoundError, xray.exc.ConnectionError):
         pass
+    except xray.exc.UnknownError as exc:
+        if on_fallback is not None:
+            logger.warning(
+                f"gRPC remove_inbound_user on '{inbound_tag}' failed ({exc.details}); falling back to core restart"
+            )
+            on_fallback()
 
 
 @threaded_function
-def _alter_inbound_user(api: XRayAPI, inbound_tag: str, account: Account):
+def _alter_inbound_user(
+    api: XRayAPI,
+    inbound_tag: str,
+    account: Account,
+    on_fallback: Optional[Callable[[], None]] = None,
+):
     try:
         api.remove_inbound_user(tag=inbound_tag, email=account.email, timeout=30)
     except (xray.exc.EmailNotFoundError, xray.exc.ConnectionError):
         pass
+    except xray.exc.UnknownError as exc:
+        if on_fallback is not None:
+            logger.warning(
+                f"gRPC remove_inbound_user on '{inbound_tag}' failed ({exc.details}); falling back to core restart"
+            )
+            on_fallback()
+            return
     try:
         api.add_inbound_user(tag=inbound_tag, user=account, timeout=30)
     except (xray.exc.EmailExistsError, xray.exc.ConnectionError):
         pass
+    except xray.exc.UnknownError as exc:
+        if on_fallback is not None:
+            logger.warning(
+                f"gRPC add_inbound_user on '{inbound_tag}' failed ({exc.details}); falling back to core restart"
+            )
+            on_fallback()
 
 
-def _is_reload_only_inbound(inbound: dict) -> bool:
+def _is_fallback_capable_inbound(inbound: dict) -> bool:
     return inbound.get("protocol") == ProxyTypes.Hysteria or bool(inbound.get("ss2022_method"))
-
-
-def _has_reload_inbounds() -> bool:
-    return any(
-        _is_reload_only_inbound(inbound)
-        for inbound in xray.config.inbounds_by_tag.values()
-    )
 
 
 def _has_ss2022_inbounds() -> bool:
@@ -82,12 +148,23 @@ def _email_in_last_reload(email: str) -> bool:
     )
 
 
-def _reload_cores_for_hysteria():
-    config = xray.config.include_db_users()
-    xray.core.restart(config)
-    for node_id, node in list(xray.nodes.items()):
-        if node.connected and node.started:
-            restart_node(node_id, config)
+def _track_reload_email(email: str, is_hysteria: bool = False):
+    reload_emails = getattr(xray.config, "_last_reload_emails", None)
+    if isinstance(reload_emails, set):
+        reload_emails.add(email)
+    if is_hysteria:
+        hysteria_emails = getattr(xray.config, "_last_hysteria_emails", None)
+        if isinstance(hysteria_emails, set):
+            hysteria_emails.add(email)
+
+
+def _untrack_reload_email(email: str):
+    reload_emails = getattr(xray.config, "_last_reload_emails", None)
+    if isinstance(reload_emails, set):
+        reload_emails.discard(email)
+    hysteria_emails = getattr(xray.config, "_last_hysteria_emails", None)
+    if isinstance(hysteria_emails, set):
+        hysteria_emails.discard(email)
 
 
 def _dbuser_has_reload_protocol(dbuser: "DBUser") -> bool:
@@ -106,73 +183,112 @@ def _dbuser_has_reload_protocol(dbuser: "DBUser") -> bool:
         return False
 
 
+def _build_account(proxy_type: ProxyTypes, inbound: dict, email: str, user: UserResponse) -> Optional[Account]:
+    try:
+        proxy_settings = user.proxies[proxy_type].dict(no_obj=True)
+    except KeyError:
+        return None
+
+    if proxy_type == ProxyTypes.Shadowsocks and inbound.get("ss2022_method"):
+        return Shadowsocks2022Account(
+            email=email,
+            key=ss2022_user_key(proxy_settings["password"], inbound["ss2022_method"]),
+        )
+
+    account = proxy_type.account_model(email=email, **proxy_settings)
+
+    if proxy_type == ProxyTypes.VLESS:
+        if getattr(account, 'flow', None) and not supports_vless_flow(inbound):
+            account.flow = XTLSFlows.NONE
+        elif getattr(account, 'flow', None):
+            account.flow = XTLSFlows(inbound_vless_flow(account.flow) or "")
+    elif getattr(account, 'flow', None) and (
+        inbound.get('network', 'tcp') not in ('tcp', 'raw', 'kcp')
+        or
+        (
+            inbound.get('network', 'tcp') in ('tcp', 'raw', 'kcp')
+            and
+            inbound.get('tls') not in ('tls', 'reality')
+        )
+        or
+        inbound.get('header_type') == 'http'
+    ):
+        account.flow = XTLSFlows.NONE
+
+    return account
+
+
 def add_user(dbuser: "DBUser"):
     user = UserResponse.model_validate(dbuser)
     email = f"{dbuser.id}.{dbuser.username}"
-    reload_touched = False
+    main_fallback = _make_once(_restart_main_core)
+    node_fallbacks = {}
 
     for proxy_type, inbound_tags in user.inbounds.items():
-        if proxy_type == ProxyTypes.Hysteria:
-            if inbound_tags:
-                reload_touched = True
-            continue
         for inbound_tag in inbound_tags:
             inbound = xray.config.inbounds_by_tag.get(inbound_tag, {})
-            if _is_reload_only_inbound(inbound):
-                reload_touched = True
+            account = _build_account(proxy_type, inbound, email, user)
+            if account is None:
                 continue
 
-            try:
-                proxy_settings = user.proxies[proxy_type].dict(no_obj=True)
-            except KeyError:
-                pass
-            account = proxy_type.account_model(email=email, **proxy_settings)
+            use_fallback = _is_fallback_capable_inbound(inbound)
+            if use_fallback:
+                _track_reload_email(email, is_hysteria=(proxy_type == ProxyTypes.Hysteria))
 
-            if proxy_type == ProxyTypes.VLESS:
-                if getattr(account, 'flow', None) and not supports_vless_flow(inbound):
-                    account.flow = XTLSFlows.NONE
-                elif getattr(account, 'flow', None):
-                    account.flow = XTLSFlows(inbound_vless_flow(account.flow) or "")
-            elif getattr(account, 'flow', None) and (
-                inbound.get('network', 'tcp') not in ('tcp', 'kcp')
-                or
-                (
-                    inbound.get('network', 'tcp') in ('tcp', 'kcp')
-                    and
-                    inbound.get('tls') not in ('tls', 'reality')
-                )
-                or
-                inbound.get('header_type') == 'http'
-            ):
-                account.flow = XTLSFlows.NONE
-
-            _add_user_to_inbound(xray.api, inbound_tag, account)  # main core
-            for node in list(xray.nodes.values()):
+            if use_fallback:
+                _add_user_to_inbound(xray.api, inbound_tag, account, on_fallback=main_fallback)
+            else:
+                _add_user_to_inbound(xray.api, inbound_tag, account)  # main core
+            for node_id, node in list(xray.nodes.items()):
                 if node.connected and node.started:
-                    _add_user_to_inbound(node.api, inbound_tag, account)
-
-    if reload_touched and _has_reload_inbounds():
-        _reload_cores_for_hysteria()
+                    if use_fallback:
+                        if node_id not in node_fallbacks:
+                            node_fallbacks[node_id] = _make_once(
+                                lambda nid=node_id: _restart_target_node(nid)
+                            )
+                        _add_user_to_inbound(
+                            node.api,
+                            inbound_tag,
+                            account,
+                            on_fallback=node_fallbacks[node_id],
+                        )
+                    else:
+                        _add_user_to_inbound(node.api, inbound_tag, account)
 
 
 def remove_user(dbuser: "DBUser", has_hysteria: bool = None):
     email = f"{dbuser.id}.{dbuser.username}"
     if has_hysteria is None:
-        reload_touched = _email_in_last_reload(email) or _dbuser_has_reload_protocol(dbuser)
+        had_reload_protocol = _email_in_last_reload(email) or _dbuser_has_reload_protocol(dbuser)
     else:
-        reload_touched = bool(has_hysteria) or _email_in_last_reload(email)
+        had_reload_protocol = bool(has_hysteria) or _email_in_last_reload(email)
 
-    for inbound_tag in xray.config.inbounds_by_tag:
-        inbound = xray.config.inbounds_by_tag.get(inbound_tag, {})
-        if _is_reload_only_inbound(inbound):
-            continue
-        _remove_user_from_inbound(xray.api, inbound_tag, email)
-        for node in list(xray.nodes.values()):
+    main_fallback = _make_once(_restart_main_core)
+    node_fallbacks = {}
+
+    for inbound_tag, inbound in xray.config.inbounds_by_tag.items():
+        use_fallback = had_reload_protocol and _is_fallback_capable_inbound(inbound)
+        if use_fallback:
+            _remove_user_from_inbound(xray.api, inbound_tag, email, on_fallback=main_fallback)
+        else:
+            _remove_user_from_inbound(xray.api, inbound_tag, email)
+        for node_id, node in list(xray.nodes.items()):
             if node.connected and node.started:
-                _remove_user_from_inbound(node.api, inbound_tag, email)
+                if use_fallback:
+                    if node_id not in node_fallbacks:
+                        node_fallbacks[node_id] = _make_once(
+                            lambda nid=node_id: _restart_target_node(nid)
+                        )
+                    _remove_user_from_inbound(
+                        node.api,
+                        inbound_tag,
+                        email,
+                        on_fallback=node_fallbacks[node_id],
+                    )
+                else:
+                    _remove_user_from_inbound(node.api, inbound_tag, email)
 
-    if reload_touched and _has_reload_inbounds():
-        _reload_cores_for_hysteria()
+    _untrack_reload_email(email)
 
 
 def update_user(dbuser: "DBUser", had_hysteria: bool = False):
@@ -180,63 +296,79 @@ def update_user(dbuser: "DBUser", had_hysteria: bool = False):
     email = f"{dbuser.id}.{dbuser.username}"
 
     active_inbounds = []
-    reload_touched = bool(had_hysteria) or _email_in_last_reload(email)
+    had_reload_protocol = bool(had_hysteria) or _email_in_last_reload(email)
+    still_has_reload = False
+    still_has_hysteria = False
+    main_fallback = _make_once(_restart_main_core)
+    node_fallbacks = {}
+
     for proxy_type, inbound_tags in user.inbounds.items():
-        if proxy_type == ProxyTypes.Hysteria:
-            if inbound_tags:
-                reload_touched = True
-                active_inbounds.extend(inbound_tags)
-            continue
         for inbound_tag in inbound_tags:
             active_inbounds.append(inbound_tag)
             inbound = xray.config.inbounds_by_tag.get(inbound_tag, {})
-            if _is_reload_only_inbound(inbound):
-                reload_touched = True
+            account = _build_account(proxy_type, inbound, email, user)
+            if account is None:
                 continue
 
-            try:
-                proxy_settings = user.proxies[proxy_type].dict(no_obj=True)
-            except KeyError:
-                pass
-            account = proxy_type.account_model(email=email, **proxy_settings)
+            use_fallback = _is_fallback_capable_inbound(inbound)
+            if use_fallback:
+                still_has_reload = True
+                if proxy_type == ProxyTypes.Hysteria:
+                    still_has_hysteria = True
 
-            if proxy_type == ProxyTypes.VLESS:
-                if getattr(account, 'flow', None) and not supports_vless_flow(inbound):
-                    account.flow = XTLSFlows.NONE
-                elif getattr(account, 'flow', None):
-                    account.flow = XTLSFlows(inbound_vless_flow(account.flow) or "")
-            elif getattr(account, 'flow', None) and (
-                inbound.get('network', 'tcp') not in ('tcp', 'kcp')
-                or
-                (
-                    inbound.get('network', 'tcp') in ('tcp', 'kcp')
-                    and
-                    inbound.get('tls') not in ('tls', 'reality')
-                )
-                or
-                inbound.get('header_type') == 'http'
-            ):
-                account.flow = XTLSFlows.NONE
-
-            _alter_inbound_user(xray.api, inbound_tag, account)  # main core
-            for node in list(xray.nodes.values()):
+            if use_fallback:
+                _alter_inbound_user(xray.api, inbound_tag, account, on_fallback=main_fallback)
+            else:
+                _alter_inbound_user(xray.api, inbound_tag, account)  # main core
+            for node_id, node in list(xray.nodes.items()):
                 if node.connected and node.started:
-                    _alter_inbound_user(node.api, inbound_tag, account)
+                    if use_fallback:
+                        if node_id not in node_fallbacks:
+                            node_fallbacks[node_id] = _make_once(
+                                lambda nid=node_id: _restart_target_node(nid)
+                            )
+                        _alter_inbound_user(
+                            node.api,
+                            inbound_tag,
+                            account,
+                            on_fallback=node_fallbacks[node_id],
+                        )
+                    else:
+                        _alter_inbound_user(node.api, inbound_tag, account)
 
-    for inbound_tag in xray.config.inbounds_by_tag:
+    for inbound_tag, inbound in xray.config.inbounds_by_tag.items():
         if inbound_tag in active_inbounds:
             continue
         # remove disabled inbounds
-        inbound = xray.config.inbounds_by_tag.get(inbound_tag, {})
-        if _is_reload_only_inbound(inbound):
-            continue
-        _remove_user_from_inbound(xray.api, inbound_tag, email)
-        for node in list(xray.nodes.values()):
+        use_fallback = had_reload_protocol and _is_fallback_capable_inbound(inbound)
+        if use_fallback:
+            _remove_user_from_inbound(xray.api, inbound_tag, email, on_fallback=main_fallback)
+        else:
+            _remove_user_from_inbound(xray.api, inbound_tag, email)
+        for node_id, node in list(xray.nodes.items()):
             if node.connected and node.started:
-                _remove_user_from_inbound(node.api, inbound_tag, email)
+                if use_fallback:
+                    if node_id not in node_fallbacks:
+                        node_fallbacks[node_id] = _make_once(
+                            lambda nid=node_id: _restart_target_node(nid)
+                        )
+                    _remove_user_from_inbound(
+                        node.api,
+                        inbound_tag,
+                        email,
+                        on_fallback=node_fallbacks[node_id],
+                    )
+                else:
+                    _remove_user_from_inbound(node.api, inbound_tag, email)
 
-    if reload_touched and _has_reload_inbounds():
-        _reload_cores_for_hysteria()
+    if still_has_reload:
+        _track_reload_email(email, is_hysteria=still_has_hysteria)
+        if not still_has_hysteria:
+            hysteria_emails = getattr(xray.config, "_last_hysteria_emails", None)
+            if isinstance(hysteria_emails, set):
+                hysteria_emails.discard(email)
+    else:
+        _untrack_reload_email(email)
 
 
 def remove_node(node_id: int):

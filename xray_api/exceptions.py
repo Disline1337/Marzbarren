@@ -11,7 +11,7 @@ class XrayError(Exception):
 
 
 class EmailExistsError(XrayError):
-    REGEXP = re.compile(r"User (.*) already exists.")
+    REGEXP = re.compile(r"[Uu]ser (.*) already exists\.?")
 
     def __init__(self, details, email):
         self.email = email
@@ -19,7 +19,7 @@ class EmailExistsError(XrayError):
 
 
 class EmailNotFoundError(XrayError):
-    REGEXP = re.compile(r"User (.*) not found.")
+    REGEXP = re.compile(r"[Uu]ser (.*) not found\.?")
 
     def __init__(self, details, email):
         self.email = email

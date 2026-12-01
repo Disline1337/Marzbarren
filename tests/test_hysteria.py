@@ -295,14 +295,19 @@ class OperationsTests(unittest.TestCase):
     def _load_operations(self):
         import sys
         import types
+        import app.utils.concurrency as concurrency
+        import xray_api.exceptions as xray_exc
 
         node_mod = types.ModuleType("app.xray.node")
         node_mod.XRayNode = object
         sys.modules["app.xray.node"] = node_mod
-        return load_file("tests.hysteria_operations", "app/xray/operations.py")
+        xray.exc = xray_exc
+        with patch.object(concurrency, "threaded_function", lambda fn: fn):
+            return load_file("tests.hysteria_operations", "app/xray/operations.py")
 
-    def test_add_user_restarts_without_grpc(self):
+    def test_add_user_uses_grpc_for_hysteria_without_restart(self):
         from app.db.models import Proxy, User
+        from xray_api.types.account import HysteriaAccount
 
         loaded = xray_config.XRayConfig(minimal_config([hysteria_inbound()]), api_port=18093)
         user = User(username="alice", status=UserStatus.active)
@@ -312,18 +317,75 @@ class OperationsTests(unittest.TestCase):
 
         operations = self._load_operations()
 
-        grpc_calls = []
-
-        def fail_add(*args, **kwargs):
-            grpc_calls.append((args, kwargs))
-            raise AssertionError("gRPC add should not run for hysteria")
-
-        operations._add_user_to_inbound = fail_add
+        main_calls = []
+        node_calls = []
         restarted = []
+        node_restarted = []
+
         xray.config = loaded
-        xray.api = object()
-        xray.nodes = {}
+        xray.api = SimpleNamespace(
+            add_inbound_user=lambda tag, user, timeout=None: main_calls.append((tag, user)) or True,
+        )
+        xray.nodes = {
+            7: SimpleNamespace(
+                connected=True,
+                started=True,
+                api=SimpleNamespace(
+                    add_inbound_user=lambda tag, user, timeout=None: node_calls.append((tag, user)) or True,
+                ),
+            )
+        }
         xray.core = SimpleNamespace(restart=lambda config: restarted.append(config))
+        operations.restart_node = lambda node_id, config=None: node_restarted.append((node_id, config))
+
+        fake_user = SimpleNamespace(
+            inbounds={ProxyTypes.Hysteria: ["hy2"]},
+            proxies={ProxyTypes.Hysteria: HysteriaSettings(auth="s3cret-auth")},
+        )
+
+        with patch.object(operations.UserResponse, "model_validate", return_value=fake_user):
+            operations.add_user(SimpleNamespace(id=user.id, username="alice"))
+
+        self.assertEqual(restarted, [])
+        self.assertEqual(node_restarted, [])
+        self.assertEqual(len(main_calls), 1)
+        self.assertEqual(len(node_calls), 1)
+        tag, account = main_calls[0]
+        self.assertEqual(tag, "hy2")
+        self.assertIsInstance(account, HysteriaAccount)
+        self.assertEqual(account.email, f"{user.id}.alice")
+        self.assertEqual(account.auth, "s3cret-auth")
+        self.assertEqual(account.message.type, "xray.proxy.hysteria.account.Account")
+        self.assertIn(b"s3cret-auth", account.message.value)
+
+    def test_add_user_falls_back_to_restart_only_on_unsupported_target(self):
+        from app.db.models import Proxy, User
+        from xray_api.exceptions import UnknownError
+
+        loaded = xray_config.XRayConfig(minimal_config([hysteria_inbound()]), api_port=18094)
+        user = User(username="alice", status=UserStatus.active)
+        self.db.add(Proxy(user=user, type=ProxyTypes.Hysteria, settings={"auth": "s3cret-auth"}))
+        self.db.commit()
+        self.db.refresh(user)
+
+        operations = self._load_operations()
+        restarted = []
+        node_restarted = []
+
+        def unsupported(*args, **kwargs):
+            raise UnknownError("unknown type: xray.proxy.hysteria.account.Account")
+
+        xray.config = loaded
+        xray.api = SimpleNamespace(add_inbound_user=lambda **kwargs: True)
+        xray.nodes = {
+            9: SimpleNamespace(
+                connected=True,
+                started=True,
+                api=SimpleNamespace(add_inbound_user=unsupported),
+            )
+        }
+        xray.core = SimpleNamespace(restart=lambda config: restarted.append(config))
+        operations.restart_node = lambda node_id, config=None: node_restarted.append((node_id, config))
 
         fake_user = SimpleNamespace(
             inbounds={ProxyTypes.Hysteria: ["hy2"]},
@@ -338,14 +400,14 @@ class OperationsTests(unittest.TestCase):
                 patch.object(xray_config, "GetDB", use_test_db):
             operations.add_user(SimpleNamespace(id=user.id, username="alice"))
 
-        self.assertEqual(grpc_calls, [])
-        self.assertEqual(len(restarted), 1)
-        raw = next(item for item in restarted[0]["inbounds"] if item.get("tag") == "hy2")
-        email = f"{user.id}.alice"
-        self.assertTrue(any(item.get("email") == email for item in raw["settings"]["users"]))
+        # Main core succeeded via gRPC; only the unsupported node restarted
+        self.assertEqual(restarted, [])
+        self.assertEqual(len(node_restarted), 1)
+        self.assertEqual(node_restarted[0][0], 9)
 
-    def test_update_user_removing_hysteria_restarts_core(self):
+    def test_update_user_removing_hysteria_uses_grpc_and_falls_back_if_unsupported(self):
         from app.db.models import Proxy, User
+        from xray_api.exceptions import UnknownError
 
         loaded = xray_config.XRayConfig(minimal_config([hysteria_inbound()]), api_port=18095)
         user = User(username="bob", status=UserStatus.active)
@@ -359,31 +421,43 @@ class OperationsTests(unittest.TestCase):
             yield self.db
 
         with patch.object(xray_config, "GetDB", use_test_db):
-            initial = loaded.include_db_users()
+            loaded.include_db_users()
         self.assertIn(f"{user.id}.bob", loaded._last_hysteria_emails)
-        initial_hy2 = next(item for item in initial["inbounds"] if item.get("tag") == "hy2")
-        self.assertEqual(len(initial_hy2["settings"]["users"]), 1)
 
-        # Remove hysteria proxy from user
         self.db.delete(proxy)
         self.db.commit()
 
         operations = self._load_operations()
+        removed = []
         restarted = []
         xray.config = loaded
-        xray.api = object()
+        xray.api = SimpleNamespace(
+            remove_inbound_user=lambda tag, email, timeout=None: removed.append((tag, email)) or True,
+        )
         xray.nodes = {}
         xray.core = SimpleNamespace(restart=lambda config: restarted.append(config))
 
         fake_user = SimpleNamespace(inbounds={}, proxies={})
+        with patch.object(operations.UserResponse, "model_validate", return_value=fake_user):
+            operations.update_user(SimpleNamespace(id=user.id, username="bob"))
+
+        self.assertEqual(removed, [("hy2", f"{user.id}.bob")])
+        self.assertEqual(restarted, [])
+        self.assertNotIn(f"{user.id}.bob", loaded._last_hysteria_emails)
+
+        # If gRPC returns UnknownError on a user that had hysteria, fallback restarts core
+        loaded._last_hysteria_emails.add(f"{user.id}.bob")
+        xray.api = SimpleNamespace(
+            remove_inbound_user=lambda **kwargs: (_ for _ in ()).throw(
+                UnknownError("app/proxyman/command: proxy is not a UserManager")
+            )
+        )
         with patch.object(operations.UserResponse, "model_validate", return_value=fake_user), \
                 patch.object(xray_config, "GetDB", use_test_db):
             operations.update_user(SimpleNamespace(id=user.id, username="bob"))
-
         self.assertEqual(len(restarted), 1)
         raw = next(item for item in restarted[0]["inbounds"] if item.get("tag") == "hy2")
         self.assertEqual(raw["settings"]["users"], [])
-        self.assertNotIn(f"{user.id}.bob", loaded._last_hysteria_emails)
 
         # Updating a non-hysteria user afterwards must not restart the core
         restarted.clear()
@@ -392,8 +466,9 @@ class OperationsTests(unittest.TestCase):
             operations.update_user(SimpleNamespace(id=user.id, username="bob"))
         self.assertEqual(restarted, [])
 
-    def test_remove_user_detached_after_delete_restarts_core(self):
+    def test_remove_user_detached_after_delete_uses_grpc_and_fallback(self):
         from app.db.models import Proxy, User
+        from xray_api.exceptions import UnknownError
 
         loaded = xray_config.XRayConfig(minimal_config([hysteria_inbound()]), api_port=18096)
         session = Session(self.engine)
@@ -419,21 +494,35 @@ class OperationsTests(unittest.TestCase):
         session.close()
 
         operations = self._load_operations()
+        removed = []
         restarted = []
         xray.config = loaded
-        xray.api = object()
+        xray.api = SimpleNamespace(
+            remove_inbound_user=lambda tag, email, timeout=None: removed.append((tag, email)) or True,
+        )
         xray.nodes = {}
         xray.core = SimpleNamespace(restart=lambda config: restarted.append(config))
 
+        operations.remove_user(user)
+        self.assertEqual(removed, [("hy2", f"{user_id}.carol")])
+        self.assertEqual(restarted, [])
+        self.assertNotIn(f"{user_id}.carol", loaded._last_hysteria_emails)
+
+        # Fallback path when gRPC fails with UnknownError on detached user
+        loaded._last_hysteria_emails.add(f"{user_id}.carol")
+        xray.api = SimpleNamespace(
+            remove_inbound_user=lambda **kwargs: (_ for _ in ()).throw(
+                UnknownError("app/proxyman/command: proxy is not a UserManager")
+            )
+        )
         with patch.object(xray_config, "GetDB", use_test_db):
             operations.remove_user(user)
-
         self.assertEqual(len(restarted), 1)
         raw = next(item for item in restarted[0]["inbounds"] if item.get("tag") == "hy2")
         self.assertEqual(raw["settings"]["users"], [])
         self.assertNotIn(f"{user_id}.carol", loaded._last_hysteria_emails)
 
-    def test_review_users_commits_expired_status_before_hysteria_reload(self):
+    def test_review_users_commits_expired_status_before_hysteria_remove(self):
         from datetime import datetime
         from app.db.models import Proxy, User
 
@@ -459,9 +548,12 @@ class OperationsTests(unittest.TestCase):
             loaded.include_db_users()
 
         operations = self._load_operations()
+        removed = []
         restarted = []
         xray.config = loaded
-        xray.api = object()
+        xray.api = SimpleNamespace(
+            remove_inbound_user=lambda tag, email, timeout=None: removed.append((tag, email)) or True,
+        )
         xray.nodes = {}
         xray.core = SimpleNamespace(restart=lambda config: restarted.append(config))
         xray.operations = operations
@@ -475,9 +567,8 @@ class OperationsTests(unittest.TestCase):
                 patch.object(review_users.report, "status_change"):
             review_users.review()
 
-        self.assertEqual(len(restarted), 1)
-        raw = next(item for item in restarted[0]["inbounds"] if item.get("tag") == "hy2")
-        self.assertEqual(raw["settings"]["users"], [])
+        self.assertEqual(removed, [("hy2", f"{user.id}.dave")])
+        self.assertEqual(restarted, [])
 
 
 class MigrationTests(unittest.TestCase):

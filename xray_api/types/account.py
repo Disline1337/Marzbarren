@@ -1,7 +1,8 @@
-from abc import ABC, abstractmethod 
+from abc import ABC, abstractmethod
 from enum import Enum
 from uuid import UUID
 
+from google.protobuf.internal.encoder import _VarintBytes
 from pydantic import BaseModel
 
 from ..proto.common.serial.typed_message_pb2 import TypedMessage
@@ -13,6 +14,14 @@ from ..proto.proxy.trojan.config_pb2 import Account as TrojanAccountPb2
 from ..proto.proxy.vless.account_pb2 import Account as VLESSAccountPb2
 from ..proto.proxy.vmess.account_pb2 import Account as VMessAccountPb2
 from .message import Message
+
+
+def _encode_proto_string_field(field_number: int, value: str) -> bytes:
+    if not value:
+        return b""
+    encoded = value.encode("utf-8")
+    tag = _VarintBytes((field_number << 3) | 2)
+    return tag + _VarintBytes(len(encoded)) + encoded
 
 
 class Account(BaseModel, ABC):
@@ -77,3 +86,25 @@ class ShadowsocksAccount(Account):
     @property
     def message(self):
         return Message(ShadowsocksAccountPb2(password=self.password, cipher_type=self.cipher_type))
+
+
+class Shadowsocks2022Account(Account):
+    key: str
+
+    @property
+    def message(self):
+        return TypedMessage(
+            type="xray.proxy.shadowsocks_2022.Account",
+            value=_encode_proto_string_field(1, self.key),
+        )
+
+
+class HysteriaAccount(Account):
+    auth: str
+
+    @property
+    def message(self):
+        return TypedMessage(
+            type="xray.proxy.hysteria.account.Account",
+            value=_encode_proto_string_field(1, self.auth),
+        )

@@ -3,8 +3,8 @@ import {
   Bars3Icon,
   ChartPieIcon,
   Cog6ToothIcon,
-  CurrencyDollarIcon,
   DocumentMinusIcon,
+  HeartIcon,
   LinkIcon,
   MapIcon,
   MoonIcon,
@@ -25,37 +25,18 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "components/ui/tooltip";
-import { DONATION_URL } from "constants/Project";
 import { useDashboard } from "contexts/DashboardContext";
-import differenceInDays from "date-fns/differenceInDays";
-import isValid from "date-fns/isValid";
 import useGetUser from "hooks/useGetUser";
 import { useTheme } from "next-themes";
 import { FC, ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
 import { updateThemeColor } from "utils/themeColor";
+import { CreditsModal } from "./CreditsModal";
 import { Language } from "./Language";
 
 type HeaderProps = {
   actions?: ReactNode;
-};
-
-const NOTIFICATION_KEY = "marzban-menu-notification";
-
-export const shouldShowDonation = (): boolean => {
-  const date = localStorage.getItem(NOTIFICATION_KEY);
-  if (!date) return true;
-  try {
-    if (date && isValid(parseInt(date))) {
-      if (differenceInDays(new Date(), new Date(parseInt(date))) >= 7)
-        return true;
-      return false;
-    }
-    return true;
-  } catch (err) {
-    return true;
-  }
 };
 
 export const Header: FC<HeaderProps> = () => {
@@ -78,14 +59,7 @@ export const Header: FC<HeaderProps> = () => {
   const { t } = useTranslation();
   const { theme, setTheme } = useTheme();
   const colorMode = theme === "dark" ? "dark" : "light";
-  const [showDonationNotif, setShowDonationNotif] = useState(
-    shouldShowDonation()
-  );
-
-  const handleOnClose = () => {
-    localStorage.setItem(NOTIFICATION_KEY, new Date().getTime().toString());
-    setShowDonationNotif(false);
-  };
+  const [isCreditsOpen, setCreditsOpen] = useState(false);
 
   return (
     <header className="animate-fade-up flex flex-wrap items-center justify-between gap-3 border-b border-border/60 pb-4">
@@ -235,9 +209,6 @@ export const Header: FC<HeaderProps> = () => {
           <DropdownMenuTrigger asChild>
             <Button variant="outline" size="icon" className="relative">
               <Bars3Icon className="h-4 w-4" />
-              {showDonationNotif && (
-                <span className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-amber-500 ring-2 ring-card" />
-              )}
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="menuList min-w-[210px]">
@@ -283,19 +254,12 @@ export const Header: FC<HeaderProps> = () => {
                 <DropdownMenuSeparator />
               </>
             )}
-            <DropdownMenuItem className="gap-2.5 text-sm" asChild>
-              <Link
-                to={DONATION_URL}
-                target="_blank"
-                className="relative flex items-center gap-2.5"
-                onClick={handleOnClose}
-              >
-                <CurrencyDollarIcon className="h-4 w-4 text-muted-foreground" />
-                <span className="flex-1">{t("header.donation")}</span>
-                {showDonationNotif && (
-                  <span className="h-2 w-2 rounded-full bg-amber-500" />
-                )}
-              </Link>
+            <DropdownMenuItem
+              className="gap-2.5 text-sm"
+              onClick={() => setCreditsOpen(true)}
+            >
+              <HeartIcon className="h-4 w-4 text-muted-foreground" />
+              <span className="flex-1">{t("header.credits")}</span>
             </DropdownMenuItem>
             <DropdownMenuItem
               className="gap-2.5 text-sm text-destructive focus:bg-destructive/10 focus:text-destructive"
@@ -309,6 +273,7 @@ export const Header: FC<HeaderProps> = () => {
           </DropdownMenuContent>
         </DropdownMenu>
       </div>
+      <CreditsModal open={isCreditsOpen} onOpenChange={setCreditsOpen} />
     </header>
   );
 };

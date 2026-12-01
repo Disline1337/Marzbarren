@@ -179,18 +179,23 @@ class Shadowsocks2022Tests(unittest.TestCase):
         self.assertEqual(outline.config["method"], "2022-blake3-aes-128-gcm")
         self.assertEqual(outline.config["password"], expected_client_password)
 
+        import app.utils.concurrency as concurrency
+        import xray_api.exceptions as xray_exc
+        from xray_api.types.account import Shadowsocks2022Account
+
         node_mod = types.ModuleType("app.xray.node")
         node_mod.XRayNode = object
         sys.modules["app.xray.node"] = node_mod
-        operations = load_file("tests.ext_operations", "app/xray/operations.py")
+        xray.exc = xray_exc
+        with patch.object(concurrency, "threaded_function", lambda fn: fn):
+            operations = load_file("tests.ext_operations", "app/xray/operations.py")
 
-        def fail_grpc(*args, **kwargs):
-            raise AssertionError("legacy gRPC should not run for SS-2022")
-
-        operations._add_user_to_inbound = fail_grpc
+        grpc_calls = []
         restarted = []
         xray.config = loaded
-        xray.api = object()
+        xray.api = SimpleNamespace(
+            add_inbound_user=lambda tag, user, timeout=None: grpc_calls.append((tag, user)) or True,
+        )
         xray.nodes = {}
         xray.core = SimpleNamespace(restart=lambda config: restarted.append(config))
 
@@ -198,10 +203,51 @@ class Shadowsocks2022Tests(unittest.TestCase):
             inbounds={ProxyTypes.Shadowsocks: ["ss2022"]},
             proxies={ProxyTypes.Shadowsocks: ShadowsocksSettings(password="alice-secret")},
         )
+        with patch.object(operations.UserResponse, "model_validate", return_value=fake_user):
+            operations.add_user(SimpleNamespace(id=user.id, username="alice"))
+
+        self.assertEqual(restarted, [])
+        self.assertEqual(len(grpc_calls), 1)
+        tag, account = grpc_calls[0]
+        self.assertEqual(tag, "ss2022")
+        self.assertIsInstance(account, Shadowsocks2022Account)
+        self.assertEqual(account.email, f"{user.id}.alice")
+        self.assertEqual(account.key, expected_user_psk)
+        self.assertEqual(account.message.type, "xray.proxy.shadowsocks_2022.Account")
+        self.assertIn(expected_user_psk.encode(), account.message.value)
+
+        # Fallback restart when Xray reports non-UserManager (e.g. empty SS-2022 inbound on first user)
+        xray.api = SimpleNamespace(
+            add_inbound_user=lambda **kwargs: (_ for _ in ()).throw(
+                xray_exc.UnknownError("app/proxyman/command: proxy is not a UserManager")
+            )
+        )
         with patch.object(operations.UserResponse, "model_validate", return_value=fake_user), \
                 patch.object(xray_config, "GetDB", use_test_db):
             operations.add_user(SimpleNamespace(id=user.id, username="alice"))
         self.assertEqual(len(restarted), 1)
+
+        # Removing an unrelated user when SS-2022 inbound is not a UserManager must NOT restart core
+        restarted.clear()
+        xray.api = SimpleNamespace(
+            remove_inbound_user=lambda **kwargs: (_ for _ in ()).throw(
+                xray_exc.UnknownError("app/proxyman/command: proxy is not a UserManager")
+            )
+        )
+        operations.remove_user(SimpleNamespace(id=999, username="vless-only", proxies=[]))
+        self.assertEqual(restarted, [])
+
+        # Verify SS-2022 lowercase error messages map to EmailExistsError / EmailNotFoundError
+        exists_err = xray_exc.RelatedError(
+            SimpleNamespace(details=lambda: "proxy/shadowsocks_2022: user 1.alice already exists")
+        )
+        not_found_err = xray_exc.RelatedError(
+            SimpleNamespace(details=lambda: "proxy/shadowsocks_2022: user 1.alice not found")
+        )
+        self.assertIsInstance(exists_err, xray_exc.EmailExistsError)
+        self.assertEqual(exists_err.email, "1.alice")
+        self.assertIsInstance(not_found_err, xray_exc.EmailNotFoundError)
+        self.assertEqual(not_found_err.email, "1.alice")
 
 
 class EchPinningAndFingerprintTests(unittest.TestCase):
